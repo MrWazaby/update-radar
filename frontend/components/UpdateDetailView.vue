@@ -1,0 +1,254 @@
+<script setup lang="ts">
+import type { Assessment, UpdateDetailResponse, UpdateStatus } from '~/types/radar'
+import { apiFetch, ApiError } from '~/composables/useApi'
+import { formatDate, statusLabel, statusOptions } from '~/utils/format'
+
+const props = withDefaults(defineProps<{ updateId: string; inSlideover?: boolean }>(), { inSlideover: false })
+const emit = defineEmits<{ changed: []; close: [] }>()
+const toast = useToast()
+
+const loading = ref(true)
+const loadError = ref('')
+const detail = ref<UpdateDetailResponse | null>(null)
+const activeTab = ref<'evidence' | 'history'>('evidence')
+const decisionStatus = ref<UpdateStatus>('to_check')
+const note = ref('')
+const decisionError = ref('')
+const saving = ref(false)
+const analysisLoading = ref(false)
+const analysisError = ref('')
+
+const statusDescriptions: Record<UpdateStatus, string> = {
+  to_check: 'Evidence needs review',
+  in_progress: 'Work is underway',
+  done: 'Maintenance completed',
+  wont_do: 'Risk accepted with a reason'
+}
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    detail.value = await apiFetch<UpdateDetailResponse>(`/api/v1/updates/${props.updateId}`)
+    decisionStatus.value = detail.value.update.status
+    note.value = detail.value.update.note
+  } catch (cause) {
+    loadError.value = cause instanceof ApiError ? cause.message : 'The update could not be loaded.'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveDecision() {
+  decisionError.value = ''
+  if (decisionStatus.value === 'wont_do' && !note.value.trim()) {
+    decisionError.value = 'Add a reason before accepting the risk.'
+    return
+  }
+  if (note.value.length > 2000) {
+    decisionError.value = 'The decision note must not exceed 2000 characters.'
+    return
+  }
+  saving.value = true
+  try {
+    await apiFetch(`/api/v1/updates/${props.updateId}/state`, {
+      method: 'PATCH',
+      body: { status: decisionStatus.value, note: note.value.trim() }
+    })
+    toast.add({ title: 'Decision saved', description: `${statusLabel(decisionStatus.value)} recorded in history.`, color: 'green' })
+    await load()
+    emit('changed')
+  } catch (cause) {
+    decisionError.value = cause instanceof ApiError ? cause.message : 'The decision could not be saved.'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function runAnalysis() {
+  analysisLoading.value = true
+  analysisError.value = ''
+  try {
+    const result = await apiFetch<{ assessment: Assessment; cached: boolean }>(`/api/v1/updates/${props.updateId}/analysis`, { method: 'POST', body: {} })
+    if (detail.value) detail.value.assessment = result.assessment
+    toast.add({ title: result.cached ? 'Cached assessment loaded' : 'Mistral assessment complete', description: 'Advisory only. No severity or workflow state changed.', color: 'green' })
+  } catch (cause) {
+    analysisError.value = cause instanceof ApiError ? cause.message : 'Mistral analysis is unavailable. Deterministic evidence is still available.'
+  } finally {
+    analysisLoading.value = false
+  }
+}
+
+watch(() => props.updateId, load, { immediate: true })
+</script>
+
+<template>
+  <div>
+    <LoadingRows v-if="loading" :rows="5" label="Loading update evidence" />
+    <ErrorAlert v-else-if="loadError" title="Update unavailable" :message="loadError" retry-label="Try loading again" @retry="load" />
+    <article v-else-if="detail" class="panel view-enter">
+      <header class="detail-header">
+        <div>
+          <button v-if="inSlideover" type="button" class="icon-button" style="float: right; margin-left: 12px" aria-label="Close detail" @click="emit('close')"><AppIcon name="x" :size="18" /></button>
+          <h2>{{ detail.update.product.name }}</h2>
+          <p>{{ detail.update.title }}</p>
+          <p class="mono">{{ detail.update.previous_version || 'Not recorded' }} → {{ detail.update.target_version || 'Review required' }}</p>
+        </div>
+        <div class="detail-badges">
+          <StateBadge kind="severity" :value="detail.update.severity" />
+          <StateBadge kind="status" :value="detail.update.status" />
+          <span class="badge badge-neutral">{{ detail.update.kind }}</span>
+        </div>
+      </header>
+      <div class="detail-grid">
+        <div class="evidence-column">
+          <div class="tabs" role="tablist" aria-label="Update information">
+            <button type="button" role="tab" class="tab" :class="{ active: activeTab === 'evidence' }" :aria-selected="activeTab === 'evidence'" @click="activeTab = 'evidence'">Evidence</button>
+            <button type="button" role="tab" class="tab" :class="{ active: activeTab === 'history' }" :aria-selected="activeTab === 'history'" @click="activeTab = 'history'">History ({{ detail.history.length }})</button>
+          </div>
+          <div v-if="activeTab === 'evidence'">
+            <section v-if="detail.release" class="evidence-block">
+              <div class="evidence-head">
+                <span class="evidence-icon"><AppIcon name="products" :size="18" /></span>
+                <div>
+                  <h3>Release evidence</h3>
+                  <p>{{ detail.release.source }} / {{ detail.release.tag }} / published {{ formatDate(detail.release.published) }}</p>
+                </div>
+              </div>
+              <div class="evidence-body">
+                <p><strong>Target version {{ detail.release.normalized_version }}</strong></p>
+                <div class="inline" style="margin-bottom: 10px">
+                  <span v-if="detail.release.prerelease" class="badge badge-medium">Prerelease</span>
+                  <span v-if="detail.release.draft" class="badge badge-neutral">Draft</span>
+                </div>
+                <pre v-if="detail.release.notes" class="release-notes">{{ detail.release.notes }}</pre>
+                <p v-else>No release notes were supplied by the source.</p>
+                <p v-if="detail.release.url"><a :href="detail.release.url" target="_blank" rel="noopener noreferrer nofollow">Open source release <AppIcon name="external" :size="12" /></a></p>
+                <p class="mono">Payload SHA-256: {{ detail.release.payload_hash }}</p>
+              </div>
+            </section>
+            <section v-for="vulnerability in detail.vulnerabilities" :key="vulnerability.id" class="evidence-block">
+              <div class="evidence-head">
+                <span class="evidence-icon"><AppIcon name="shield" :size="18" /></span>
+                <div>
+                  <h3 class="mono">{{ vulnerability.cve_id }}</h3>
+                  <p>{{ vulnerability.source }} / {{ vulnerability.confidence || 'high' }} confidence / modified {{ formatDate(vulnerability.modified) }}</p>
+                </div>
+              </div>
+              <div class="evidence-body">
+                <div class="inline" style="margin-bottom: 10px">
+                  <StateBadge kind="severity" :value="vulnerability.severity" />
+                  <StateBadge kind="confidence" :value="vulnerability.confidence || 'high'" />
+                </div>
+                <p>{{ vulnerability.summary || 'No summary was supplied by the source.' }}</p>
+                <p v-if="vulnerability.cvss_score"><strong>CVSS {{ vulnerability.cvss_version }}: {{ vulnerability.cvss_score }}</strong><br><span class="mono">{{ vulnerability.cvss_vector }}</span></p>
+                <p v-if="vulnerability.affected_range"><strong>Affected range:</strong> <span class="mono">{{ vulnerability.affected_range }}</span></p>
+                <p v-if="vulnerability.fixed_version"><strong>Fixed version:</strong> <span class="mono">{{ vulnerability.fixed_version }}</span></p>
+                <div v-if="vulnerability.confidence === 'low'" class="notice notice-warning"><AppIcon name="alert" :size="16" /><p>Keyword-only match. This is not confirmed applicability.</p></div>
+                <ul v-if="vulnerability.references?.length" class="stack-sm" style="padding-left: 18px">
+                  <li v-for="reference in vulnerability.references.slice(0, 5)" :key="reference"><a :href="reference" target="_blank" rel="noopener noreferrer nofollow" class="mono break-anywhere">{{ reference }}</a></li>
+                </ul>
+              </div>
+            </section>
+            <section v-for="finding in detail.debian" :key="finding.id" class="evidence-block">
+              <div class="evidence-head">
+                <span class="evidence-icon"><AppIcon name="shield" :size="18" /></span>
+                <div>
+                  <h3 class="mono">{{ finding.finding_id }}</h3>
+                  <p>Debian Security Tracker / {{ finding.release }} / {{ finding.status }} / {{ formatDate(finding.source_time) }}</p>
+                </div>
+              </div>
+              <div class="evidence-body">
+                <div class="inline" style="margin-bottom: 10px">
+                  <span class="badge badge-neutral">Debian urgency: {{ finding.urgency || 'not supplied' }}</span>
+                  <span class="badge badge-neutral">{{ finding.status }}</span>
+                </div>
+                <p>{{ finding.description }}</p>
+                <p><strong>Fixed version:</strong> <span class="mono">{{ finding.fixed_version || 'Not supplied' }}</span></p>
+                <div v-if="finding.fixed_version_zero" class="notice notice-warning"><AppIcon name="alert" :size="16" /><p><span class="mono">fixed_version: "0"</span> means no fixed version is recorded. Repository package versions are not treated as fixes.</p></div>
+                <div v-if="finding.repositories && Object.keys(finding.repositories).length">
+                  <p><strong>Repository package versions (not fixed versions)</strong></p>
+                  <div v-for="(version, repository) in finding.repositories" :key="repository" class="spread mono" style="padding: 5px 0; border-bottom: 1px solid var(--line)">
+                    <span>{{ repository }}</span><span>{{ version }}</span>
+                  </div>
+                </div>
+                <p><a :href="finding.tracker_url" target="_blank" rel="noopener noreferrer nofollow">Open Debian tracker finding <AppIcon name="external" :size="12" /></a></p>
+                <p class="mono">Payload SHA-256: {{ finding.payload_hash }}</p>
+              </div>
+            </section>
+            <section v-if="detail.update.inventory.length" class="evidence-block">
+              <div class="evidence-head">
+                <span class="evidence-icon"><AppIcon name="host" :size="18" /></span>
+                <div><h3>Imported inventory applicability</h3><p>Manual snapshots / report and import times / no live host status</p></div>
+              </div>
+              <div class="evidence-body stack">
+                <div v-for="impact in detail.update.inventory" :key="`${impact.host_id}-${impact.installed_version}`" class="impact-record">
+                  <div class="spread"><strong>{{ impact.display_name }}</strong><StateBadge kind="applicability" :value="impact.applicability_status" /></div>
+                  <p class="mono">Installed {{ impact.installed_version }} / {{ impact.confidence }} match</p>
+                  <p>{{ impact.applicability_note }}</p>
+                  <p class="mono">Report {{ formatDate(impact.report_generated) }}<br>Imported {{ formatDate(impact.last_import) }}</p>
+                </div>
+              </div>
+            </section>
+            <section class="evidence-block ai-block">
+              <div class="evidence-head">
+                <span class="evidence-icon"><AppIcon name="code" :size="18" /></span>
+                <div><h3>Mistral assessment</h3><p>Advisory output / separate from deterministic severity and workflow status</p></div>
+              </div>
+              <div class="evidence-body">
+                <template v-if="detail.assessment">
+                  <div class="inline" style="margin-bottom: 10px">
+                    <span class="badge badge-ai">Urgency {{ detail.assessment.urgency }}</span>
+                    <span class="badge badge-ai">Confidence {{ detail.assessment.confidence }}</span>
+                  </div>
+                  <p>{{ detail.assessment.rationale }}</p>
+                  <p><strong>Recommended action:</strong> {{ detail.assessment.recommended_action }}</p>
+                  <p v-if="detail.assessment.evidence_refs?.length" class="mono">Evidence: {{ detail.assessment.evidence_refs.join(', ') }}</p>
+                  <p class="mono">{{ detail.assessment.model }} / {{ detail.assessment.prompt_version }} / {{ formatDate(detail.assessment.timestamp) }}</p>
+                </template>
+                <template v-else>
+                  <p><strong>No assessment is stored for this update.</strong></p>
+                  <p>Analysis requires the server-wide Mistral key and this subscription’s opt-in. Only minimal product, version, release, and security evidence is sent.</p>
+                  <UButton type="button" color="purple" variant="soft" :loading="analysisLoading" @click="runAnalysis">Run Mistral analysis</UButton>
+                </template>
+                <div v-if="analysisError" class="notice notice-warning" role="alert"><AppIcon name="alert" :size="16" /><p>{{ analysisError }}</p></div>
+                <p class="advisory-note">Advisory only. This output cannot change severity, applicability, or workflow status.</p>
+              </div>
+            </section>
+          </div>
+          <div v-else>
+            <EmptyState v-if="!detail.history.length" title="No decision history" description="Status transitions and notes will appear here after your first decision." icon="history" />
+            <ol v-else class="history-list">
+              <li v-for="item in detail.history" :key="item.id" class="history-item">
+                <time :datetime="item.timestamp">{{ formatDate(item.timestamp) }}</time>
+                <div>
+                  <p><strong>{{ item.previous_status ? statusLabel(item.previous_status) : 'Detected' }} → {{ statusLabel(item.new_status) }}</strong></p>
+                  <small>{{ item.note || 'No note attached' }}</small>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+        <aside class="decision-panel" aria-labelledby="decision-title">
+          <h2 id="decision-title">Your decision</h2>
+          <p>Reversible and manual. Update Radar never applies remediation.</p>
+          <div role="radiogroup" aria-label="Update status">
+            <label v-for="option in statusOptions" :key="option.value" class="radio-row" :class="{ selected: decisionStatus === option.value }">
+              <input v-model="decisionStatus" type="radio" name="decision-status" :value="option.value">
+              <span>{{ option.label }}<small>{{ statusDescriptions[option.value] }}</small></span>
+            </label>
+          </div>
+          <div class="field" style="margin-top: 16px">
+            <label for="decision-note">Decision note <span v-if="decisionStatus === 'wont_do'" class="error-text">(required)</span></label>
+            <textarea id="decision-note" v-model="note" maxlength="2000" placeholder="Evidence, ownership, or reason" :aria-invalid="decisionStatus === 'wont_do' && !note.trim() ? 'true' : undefined" />
+            <p class="field-hint">Required for Won’t do. Notes remain attached to history.</p>
+          </div>
+          <p v-if="decisionError" class="field-error" role="alert">{{ decisionError }}</p>
+          <UButton type="button" block :loading="saving" @click="saveDecision">Save decision</UButton>
+          <p class="field-hint" style="margin-top: 14px">Last transition: {{ formatDate(detail.update.status_updated) }}</p>
+          <NuxtLink v-if="inSlideover" :to="`/updates/${detail.update.id}`" class="button button-secondary button-full" style="margin-top: 12px">Open full detail</NuxtLink>
+        </aside>
+      </div>
+    </article>
+  </div>
+</template>

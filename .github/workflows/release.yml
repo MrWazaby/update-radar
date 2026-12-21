@@ -1,0 +1,39 @@
+name: Tagged release
+
+on:
+  push:
+    tags: ['*']
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the verified binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: update-radar-binaries
+          path: dist
+
+      - name: Verify release checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+
+      - name: Create the tagged GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/update-radar-linux-amd64 \
+            dist/update-radar-linux-arm64 \
+            dist/SHA256SUMS \
+            --title "Update Radar $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

@@ -1,0 +1,188 @@
+package analysis
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type MistralClient struct {
+	APIKey      string
+	Model       string
+	BaseURL     string
+	HTTPClient  *http.Client
+	MaxAttempts int
+	Sleep       func(context.Context, time.Duration) error
+}
+
+type UnavailableError struct {
+	Message string
+}
+
+func (e *UnavailableError) Error() string { return e.Message }
+
+func (c *MistralClient) Assess(ctx context.Context, input Input) (*Assessment, error) {
+	if strings.TrimSpace(c.APIKey) == "" {
+		return nil, &UnavailableError{Message: "Mistral analysis is not configured"}
+	}
+	model := c.Model
+	if model == "" {
+		model = "mistral-small-latest"
+	}
+	baseURL := c.BaseURL
+	if baseURL == "" {
+		baseURL = "https://api.mistral.ai/v1/chat/completions"
+	}
+	client := c.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	assessment, err := c.requestAssessment(ctx, client, baseURL, model, input, true)
+	if err != nil {
+		var responseError *responseStatusError
+		if errors.As(err, &responseError) && responseError.status == http.StatusBadRequest {
+			assessment, err = c.requestAssessment(ctx, client, baseURL, model, input, false)
+		}
+	}
+	if err != nil {
+		return nil, &UnavailableError{Message: "Mistral analysis is unavailable; deterministic evidence remains available"}
+	}
+	return assessment, nil
+}
+
+type responseStatusError struct {
+	status int
+}
+
+func (e *responseStatusError) Error() string {
+	return fmt.Sprintf("Mistral returned HTTP %d", e.status)
+}
+
+func (c *MistralClient) requestAssessment(ctx context.Context, client *http.Client, baseURL, model string, input Input, structured bool) (*Assessment, error) {
+	attempts := c.MaxAttempts
+	if attempts <= 0 {
+		attempts = 3
+	}
+	var lastError error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			delay := time.Duration(1<<attempt) * 250 * time.Millisecond
+			delay += time.Duration(rand.IntN(200)) * time.Millisecond
+			if err := c.sleep(ctx, delay); err != nil {
+				return nil, err
+			}
+		}
+		assessment, retryAfter, err := c.attempt(ctx, client, baseURL, model, input, structured)
+		if err == nil {
+			return assessment, nil
+		}
+		lastError = err
+		var statusError *responseStatusError
+		if errors.As(err, &statusError) && statusError.status != http.StatusTooManyRequests && statusError.status < 500 {
+			return nil, err
+		}
+		if retryAfter > 0 {
+			if err := c.sleep(ctx, retryAfter); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return nil, lastError
+}
+
+func (c *MistralClient) attempt(ctx context.Context, client *http.Client, baseURL, model string, input Input, structured bool) (*Assessment, time.Duration, error) {
+	minimal, err := json.Marshal(input)
+	if err != nil {
+		return nil, 0, err
+	}
+	responseFormat := map[string]any{"type": "json_object"}
+	if structured {
+		responseFormat = map[string]any{
+			"type": "json_schema",
+			"json_schema": map[string]any{
+				"name":   "update_radar_assessment",
+				"strict": true,
+				"schema": Schema(),
+			},
+		}
+	}
+	payload := map[string]any{
+		"model": model,
+		"messages": []map[string]string{
+			{"role": "system", "content": "Assess update urgency using only the supplied evidence. Return advisory guidance only. Never infer host exposure, change severity, or change workflow status. Use only evidence_refs present in the input."},
+			{"role": "user", "content": string(minimal)},
+		},
+		"response_format": responseFormat,
+		"temperature":     0,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, 0, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	request.Header.Set("Authorization", "Bearer "+c.APIKey)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return nil, parseRetryAfter(response.Header.Get("Retry-After")), &responseStatusError{status: response.StatusCode}
+	}
+	var envelope struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
+	if err := decoder.Decode(&envelope); err != nil || len(envelope.Choices) == 0 {
+		return nil, 0, errors.New("invalid Mistral response envelope")
+	}
+	assessment, err := ParseAssessment(strings.NewReader(envelope.Choices[0].Message.Content))
+	return assessment, 0, err
+}
+
+func (c *MistralClient) sleep(ctx context.Context, delay time.Duration) error {
+	if c.Sleep != nil {
+		return c.Sleep(ctx, delay)
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func parseRetryAfter(value string) time.Duration {
+	if value == "" {
+		return 0
+	}
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	if timestamp, err := http.ParseTime(value); err == nil {
+		if delay := time.Until(timestamp); delay > 0 {
+			return delay
+		}
+	}
+	return 0
+}

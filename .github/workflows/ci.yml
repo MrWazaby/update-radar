@@ -1,0 +1,71 @@
+name: Verify and build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pin Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Pin Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+          cache: true
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes shellcheck
+
+      - name: Run frontend checks, Go tests, and dual-architecture builds
+        run: bash scripts/build.sh
+
+      - name: Run ShellCheck and shell syntax checks
+        run: |
+          shellcheck internal/inventory/update-radar-inventory.sh scripts/*.sh
+          for script in internal/inventory/update-radar-inventory.sh scripts/*.sh; do bash -n "$script"; done
+
+      - name: Run inventory fixtures
+        run: bash scripts/test-inventory.sh
+
+      - name: Run inventory fixtures without network interfaces
+        run: |
+          uid=$(id -u)
+          gid=$(id -g)
+          sudo -n unshare -n -- setpriv --reuid="$uid" --regid="$gid" --clear-groups /bin/bash -c 'cd "$1" && /bin/bash scripts/test-inventory.sh' _ "$GITHUB_WORKSPACE"
+
+      - name: Run offline Ubuntu and Fedora fixtures
+        run: bash scripts/test-inventory-containers.sh
+
+      - name: Smoke the clean embedded binary
+        run: bash scripts/smoke-binary.sh
+
+      - name: Upload binaries and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-radar-binaries
+          path: |
+            dist/update-radar-linux-amd64
+            dist/update-radar-linux-arm64
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
