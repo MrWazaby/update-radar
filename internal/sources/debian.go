@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/MrWazaby/update-radar/internal/version"
 )
 
 type DebianFinding struct {
@@ -124,31 +126,27 @@ type DebianPackageCandidate struct {
 	URL     string   `json:"url"`
 }
 
-type debianSearchEntry struct {
-	Package string   `json:"package"`
-	Name    string   `json:"name"`
-	Version string   `json:"version"`
-	Suites  []string `json:"suites"`
+type debianSourcePackage struct {
+	Package  string `json:"package"`
+	Versions []struct {
+		Version string   `json:"version"`
+		Suites  []string `json:"suites"`
+	} `json:"versions"`
 }
 
-func (c *DebianClient) SearchPackages(ctx context.Context, query string, limit int) ([]DebianPackageCandidate, error) {
-	if strings.TrimSpace(query) == "" {
+func (c *DebianClient) SearchPackages(ctx context.Context, query string, _ int) ([]DebianPackageCandidate, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
 		return nil, errors.New("a search query is required")
-	}
-	if limit <= 0 || limit > 30 {
-		limit = 10
 	}
 	baseURL := c.SearchBaseURL
 	if baseURL == "" {
-		baseURL = "https://sources.debian.org/api/search/"
+		baseURL = "https://sources.debian.org/api/src/"
 	}
-	endpoint, err := url.Parse(baseURL)
+	endpoint, err := url.Parse(strings.TrimRight(baseURL, "/") + "/" + url.PathEscape(query) + "/")
 	if err != nil {
 		return nil, err
 	}
-	values := endpoint.Query()
-	values.Set("q", query)
-	endpoint.RawQuery = values.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
 		return nil, err
@@ -160,58 +158,37 @@ func (c *DebianClient) SearchPackages(ctx context.Context, query string, limit i
 		return nil, err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return []DebianPackageCandidate{}, nil
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		return nil, fmt.Errorf("Debian sources returned HTTP %d", response.StatusCode)
 	}
-	var raw json.RawMessage
-	if err := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&raw); err != nil {
-		return nil, errors.New("Debian sources returned an invalid search response")
+	var pkg debianSourcePackage
+	if err := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&pkg); err != nil {
+		return nil, errors.New("Debian sources returned an invalid package response")
 	}
-	candidates := parseDebianSearchResults(raw)
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
+	name := strings.TrimSpace(pkg.Package)
+	if name == "" {
+		return []DebianPackageCandidate{}, nil
 	}
-	return candidates, nil
-}
-
-func parseDebianSearchResults(raw json.RawMessage) []DebianPackageCandidate {
-	var entries []debianSearchEntry
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &obj); err == nil && obj != nil {
-		for _, key := range []string{"versions", "packages", "results", "data"} {
-			if inner, ok := obj[key]; ok {
-				var list []debianSearchEntry
-				if json.Unmarshal(inner, &list) == nil {
-					entries = append(entries, list...)
-				}
-			}
-		}
-	} else {
-		var list []debianSearchEntry
-		if json.Unmarshal(raw, &list) == nil {
-			entries = list
-		}
+	candidate := DebianPackageCandidate{
+		Name: name,
+		URL:  "https://sources.debian.org/src/" + url.PathEscape(name) + "/",
 	}
-	seen := map[string]bool{}
-	candidates := make([]DebianPackageCandidate, 0, len(entries))
-	for _, entry := range entries {
-		name := strings.TrimSpace(entry.Package)
-		if name == "" {
-			name = strings.TrimSpace(entry.Name)
-		}
-		if name == "" || seen[name] {
+	for _, entry := range pkg.Versions {
+		entryVersion := strings.TrimSpace(entry.Version)
+		if entryVersion == "" {
 			continue
 		}
-		seen[name] = true
-		candidates = append(candidates, DebianPackageCandidate{
-			Name:    name,
-			Version: strings.TrimSpace(entry.Version),
-			Suites:  entry.Suites,
-			URL:     "https://sources.debian.org/src/" + url.PathEscape(name) + "/",
-		})
+		if candidate.Version == "" || version.CompareDebian(entryVersion, candidate.Version) > 0 {
+			candidate.Version = entryVersion
+			candidate.Suites = entry.Suites
+		}
 	}
-	return candidates
+	return []DebianPackageCandidate{candidate}, nil
 }
 
 func (c *DebianClient) Fetch(ctx context.Context) ([]DebianFinding, error) {

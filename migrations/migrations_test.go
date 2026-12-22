@@ -6,7 +6,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-func TestMigrationsCreateSchemaAndCatalog(t *testing.T) {
+func TestMigrationsCreateSchema(t *testing.T) {
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
@@ -29,8 +29,8 @@ func TestMigrationsCreateSchemaAndCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(products) != len(catalog) {
-		t.Fatalf("catalog contains %d products, want %d", len(products), len(catalog))
+	if len(products) != 0 {
+		t.Fatalf("expected no seeded catalog products, got %d", len(products))
 	}
 	users, err := app.FindCollectionByNameOrId("users")
 	if err != nil {
@@ -48,5 +48,57 @@ func TestMigrationsCreateSchemaAndCatalog(t *testing.T) {
 		if field == nil || !field.GetHidden() {
 			t.Errorf("notification field %s is not hidden", name)
 		}
+	}
+}
+
+func TestRemoveCatalogDeletesOnlySeededProducts(t *testing.T) {
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	defer app.ClearBootstrap()
+	if err := app.RunAllMigrations(); err != nil {
+		t.Fatal(err)
+	}
+	products, err := app.FindCollectionByNameOrId("products")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeded := core.NewRecord(products)
+	seeded.Set("name", "OpenSSL")
+	seeded.Set("slug", "openssl")
+	seeded.Set("enabled", true)
+	seeded.Set("ecosystem", "debian")
+	if err := app.Save(seeded); err != nil {
+		t.Fatal(err)
+	}
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := core.NewRecord(users)
+	user.Set("email", "owner@example.com")
+	user.SetPassword("test-password-123")
+	if err := app.Save(user); err != nil {
+		t.Fatal(err)
+	}
+	custom := core.NewRecord(products)
+	custom.Set("name", "Custom OpenSSL")
+	custom.Set("slug", "openssl-custom")
+	custom.Set("owner", user.Id)
+	custom.Set("enabled", true)
+	custom.Set("ecosystem", "debian")
+	if err := app.Save(custom); err != nil {
+		t.Fatal(err)
+	}
+	if err := upRemoveCatalog(app); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := app.FindRecordsByFilter("products", "", "", 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 1 || remaining[0].GetString("slug") != "openssl-custom" {
+		t.Fatalf("expected only the custom product to remain, got %d records", len(remaining))
 	}
 }

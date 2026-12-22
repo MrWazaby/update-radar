@@ -42,12 +42,60 @@ type GitHubResult struct {
 }
 
 type RepositoryCandidate struct {
-	Owner       string `json:"owner"`
-	Name        string `json:"name"`
-	FullName    string `json:"full_name"`
-	Description string `json:"description"`
-	Homepage    string `json:"homepage"`
-	URL         string `json:"url"`
+	Owner         string `json:"owner"`
+	Name          string `json:"name"`
+	FullName      string `json:"full_name"`
+	Description   string `json:"description"`
+	Homepage      string `json:"homepage"`
+	URL           string `json:"url"`
+	LatestVersion string `json:"latest_version,omitempty"`
+	ReleaseDate   string `json:"release_date,omitempty"`
+}
+
+func (c *GitHubClient) FetchLatestRelease(ctx context.Context, owner, repository string) (string, time.Time, error) {
+	if !repositoryPart.MatchString(owner) || !repositoryPart.MatchString(repository) {
+		return "", time.Time{}, errors.New("invalid GitHub repository owner or name")
+	}
+	baseURL := c.BaseURL
+	if baseURL == "" {
+		baseURL = "https://api.github.com"
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/releases/latest", strings.TrimRight(baseURL, "/"), url.PathEscape(owner), url.PathEscape(repository))
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("User-Agent", "Update-Radar/1.0")
+	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if c.Token != "" {
+		request.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	response, err := c.http().Do(request)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return "", time.Time{}, nil
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return "", time.Time{}, fmt.Errorf("GitHub returned HTTP %d", response.StatusCode)
+	}
+	var payload struct {
+		TagName     string `json:"tag_name"`
+		PublishedAt string `json:"published_at"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&payload); err != nil {
+		return "", time.Time{}, errors.New("GitHub returned an invalid latest release response")
+	}
+	published, err := time.Parse(time.RFC3339, payload.PublishedAt)
+	if err != nil {
+		return "", time.Time{}, errors.New("GitHub latest release has an invalid publication timestamp")
+	}
+	return strings.TrimSpace(payload.TagName), published.UTC(), nil
 }
 
 func (c *GitHubClient) SearchRepositories(ctx context.Context, query string, limit int) ([]RepositoryCandidate, error) {

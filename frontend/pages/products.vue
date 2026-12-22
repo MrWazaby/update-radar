@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Product, Subscription, Vulnerability } from '~/types/radar'
 import { apiFetch, ApiError } from '~/composables/useApi'
+import { formatDate } from '~/utils/format'
 
 useHead({ title: 'Products · Update Radar' })
 const toast = useToast()
@@ -30,6 +31,8 @@ interface GitHubCandidate {
   description: string
   homepage: string
   url: string
+  latest_version?: string
+  release_date?: string
 }
 interface DebianCandidate {
   name: string
@@ -140,7 +143,7 @@ async function setEnabled(item: Product, event: Event) {
   }
 }
 
-async function updatePolicy(item: Product, field: 'include_prereleases' | 'release_notifications' | 'security_notifications' | 'mistral_analysis', event: Event) {
+async function updatePolicy(item: Product, field: 'include_prereleases' | 'release_notifications' | 'security_notifications', event: Event) {
   if (!item.subscription) return
   const value = (event.target as HTMLInputElement).checked
   updatingId.value = item.id
@@ -148,7 +151,7 @@ async function updatePolicy(item: Product, field: 'include_prereleases' | 'relea
   try {
     const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, [field]: value } })
     replaceProduct(result.product)
-    toast.add({ title: 'Subscription policy saved', description: field === 'mistral_analysis' ? 'Mistral analysis never changes workflow state.' : `${item.name} notification policy updated.`, color: 'green' })
+    toast.add({ title: 'Subscription policy saved', description: `${item.name} notification policy updated.`, color: 'green' })
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The subscription policy could not be saved.'
     await load()
@@ -331,7 +334,7 @@ onMounted(load)
           <ul class="review-list">
             <li v-for="candidate in discoverGithub" :key="candidate.full_name" class="review-item">
               <div class="spread">
-                <div><h3 class="mono">{{ candidate.full_name }}</h3><p>{{ candidate.description || 'No description supplied.' }}</p></div>
+                <div><h3 class="mono">{{ candidate.full_name }}</h3><p>{{ candidate.description || 'No description supplied.' }}</p><p v-if="candidate.latest_version" class="mono">Latest {{ candidate.latest_version }}<span v-if="candidate.release_date"> · released {{ formatDate(candidate.release_date) }}</span></p><p v-else class="field-hint">No published release found.</p></div>
                 <UButton type="button" size="sm" @click="addGitHubCandidate(candidate)">Add product</UButton>
               </div>
             </li>
@@ -342,7 +345,7 @@ onMounted(load)
           <ul class="review-list">
             <li v-for="candidate in discoverDebian" :key="candidate.name" class="review-item">
               <div class="spread">
-                <div><h3 class="mono">{{ candidate.name }}</h3><p><span v-if="candidate.version" class="mono">{{ candidate.version }}</span><span v-if="candidate.suites?.length"> · {{ candidate.suites.join(', ') }}</span><span v-if="!candidate.version && !candidate.suites?.length">Debian source package</span></p></div>
+                <div><h3 class="mono">{{ candidate.name }}</h3><p><span v-if="candidate.version" class="mono">Latest {{ candidate.version }}</span><span v-if="candidate.suites?.length"> · {{ candidate.suites.join(', ') }}</span><span v-if="!candidate.version && !candidate.suites?.length">Debian source package</span></p></div>
                 <UButton type="button" size="sm" @click="addDebianCandidate(candidate)">Add product</UButton>
               </div>
             </li>
@@ -383,7 +386,6 @@ onMounted(load)
             <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="updatingId === item.id" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>
-            <label class="check-row"><input type="checkbox" :checked="item.subscription.mistral_analysis" :disabled="updatingId === item.id" @change="updatePolicy(item, 'mistral_analysis', $event)"><span>Mistral analysis<small>Minimal evidence; never changes workflow state.</small></span></label>
           </div>
         </details>
       </article>

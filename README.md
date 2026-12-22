@@ -20,7 +20,7 @@ Exact tool versions are pinned in `.nvmrc`, `.go-version`, `.tool-versions`, `go
 
 ```text
 main.go                         serve/superuser commands, flags, TLS, embedded SPA
-migrations/                     embedded schema and seed-catalog migrations
+migrations/                     embedded schema migrations
 internal/app/                   PocketBase bootstrap, authorization, routes, ingestion, imports
 internal/analysis/              Mistral client, minimal input, advisory schema and cache keys
 internal/inventory/             strict JSON validation, matching, embedded offline script
@@ -178,7 +178,7 @@ PocketBase’s `/api/collections/users/auth-with-password` handles password logi
 ## Migrations
 
 - `migrations/1700000000_initial.go`: owner rules, hidden secret fields, indexes, and collections for products, subscriptions, releases, vulnerabilities, product-vulnerability mappings, updates, Debian findings, update-vulnerability joins, update states, status history, hosts, host packages, inventory imports, notification channels, notification deliveries, AI assessments, and source states. PocketBase supplies the built-in `users` collection.
-- `migrations/1700000001_catalog.go`: seeds OpenSSL, PostgreSQL, Redis, Caddy, curl, Git, NGINX, and Node.js with repository, package, Debian, CPE/PURL, and matching data.
+- `migrations/1700000002_remove_catalog.go`: removes the formerly seeded default catalog products (OpenSSL, PostgreSQL, Redis, Caddy, curl, Git, NGINX, Node.js) from existing installations; new installations start with an empty catalog and users add their own products.
 
 Internal workflow values are `to_check`, `in_progress`, `done`, and `wont_do`. Every transition is written to `status_history` in the same transaction as the decision.
 
