@@ -3,6 +3,7 @@ name: Tagged release
 on:
   push:
     tags: ['*']
+  workflow_dispatch:
 
 jobs:
   verify:
@@ -16,6 +17,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out the commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download the verified binaries
         uses: actions/download-artifact@v4
         with:
