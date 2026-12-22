@@ -40,6 +40,7 @@ type Config struct {
 	NVDApiKey                       string
 	NVDBaseURL                      string
 	DebianBaseURL                   string
+	DebianSearchBaseURL             string
 	MistralAPIKey                   string
 	MistralModel                    string
 	MistralBaseURL                  string
@@ -104,7 +105,7 @@ func NewWithApp(app core.App, config Config, webFS fs.FS) (*Server, error) {
 		Limiter: NewRateLimiter(),
 		GitHub:  &sources.GitHubClient{BaseURL: config.GitHubBaseURL, Token: config.GitHubToken},
 		NVD:     &sources.NVDClient{BaseURL: config.NVDBaseURL, APIKey: config.NVDApiKey, PageDelay: config.NVDRequestDelay},
-		Debian:  &sources.DebianClient{BaseURL: config.DebianBaseURL},
+		Debian:  &sources.DebianClient{BaseURL: config.DebianBaseURL, SearchBaseURL: config.DebianSearchBaseURL},
 		Mistral: &analysis.MistralClient{APIKey: config.MistralAPIKey, Model: config.MistralModel, BaseURL: config.MistralBaseURL},
 	}
 	if err := server.parseTrustedProxies(config.TrustedProxies); err != nil {
@@ -128,6 +129,9 @@ func setDefaults(config *Config) {
 	}
 	if config.RepositoryURL == "" {
 		config.RepositoryURL = "https://github.com/MrWazaby/update-radar"
+	}
+	if config.DebianSearchBaseURL == "" {
+		config.DebianSearchBaseURL = "https://sources.debian.org/api/search/"
 	}
 	if config.Port == 0 {
 		config.Port = 8090

@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/MrWazaby/update-radar/internal/sources"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -478,5 +479,94 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 	}
 	if response.Header.Get("Content-Security-Policy") == "" || response.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("security headers missing: %#v", response.Header)
+	}
+}
+
+func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
+	var githubFails atomic.Bool
+	var debianFails atomic.Bool
+	github := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if githubFails.Load() {
+			writer.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"total_count":1,"items":[{"name":"caddy","full_name":"caddyserver/caddy","description":"Web server","homepage":"https://caddyserver.com","html_url":"https://github.com/caddyserver/caddy","owner":{"login":"caddyserver"}}]}`)
+	}))
+	defer github.Close()
+	debian := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if debianFails.Load() {
+			writer.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"versions":[{"package":"caddy","version":"2.7.6-1","suites":["bookworm"]}]}`)
+	}))
+	defer debian.Close()
+
+	environment := newTestEnvironment(t, func(config *Config) {
+		config.GitHubBaseURL = github.URL
+		config.DebianSearchBaseURL = debian.URL
+	})
+	environment.server.GitHub.HTTP = &sources.RetryClient{MaxAttempts: 1}
+	environment.server.Debian.HTTP = &sources.RetryClient{MaxAttempts: 1}
+	auth := environment.registerAndLogin(t, "discover@example.com")
+
+	type discoverPayload struct {
+		GitHub struct {
+			Results []struct {
+				FullName string `json:"full_name"`
+			} `json:"results"`
+			Error string `json:"error"`
+		} `json:"github"`
+		Debian struct {
+			Results []struct {
+				Name string `json:"name"`
+			} `json:"results"`
+			Error string `json:"error"`
+		} `json:"debian"`
+		Total int `json:"total"`
+	}
+
+	response := environment.request(t, http.MethodGet, "/api/v1/products/discover?q=caddy", auth.Token, "", nil)
+	if response.Status != http.StatusOK {
+		t.Fatalf("discover status %d: %s", response.Status, response.Body)
+	}
+	var payload discoverPayload
+	if err := json.Unmarshal(response.Body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.GitHub.Results) != 1 || payload.GitHub.Results[0].FullName != "caddyserver/caddy" || payload.GitHub.Error != "" {
+		t.Fatalf("unexpected github results: %s", response.Body)
+	}
+	if len(payload.Debian.Results) != 1 || payload.Debian.Results[0].Name != "caddy" || payload.Debian.Error != "" {
+		t.Fatalf("unexpected debian results: %s", response.Body)
+	}
+	if payload.Total != 2 {
+		t.Fatalf("unexpected total: %s", response.Body)
+	}
+
+	githubFails.Store(true)
+	response = environment.request(t, http.MethodGet, "/api/v1/products/discover?q=caddy", auth.Token, "", nil)
+	if response.Status != http.StatusOK {
+		t.Fatalf("partial discover status %d: %s", response.Status, response.Body)
+	}
+	payload = discoverPayload{}
+	if err := json.Unmarshal(response.Body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.GitHub.Error == "" || len(payload.Debian.Results) != 1 {
+		t.Fatalf("expected partial failure tolerance: %s", response.Body)
+	}
+
+	debianFails.Store(true)
+	response = environment.request(t, http.MethodGet, "/api/v1/products/discover?q=caddy", auth.Token, "", nil)
+	if response.Status != http.StatusBadGateway {
+		t.Fatalf("both-down discover status %d, want 502: %s", response.Status, response.Body)
+	}
+
+	response = environment.request(t, http.MethodGet, "/api/v1/products/discover?q=", auth.Token, "", nil)
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("empty query status %d, want 400", response.Status)
 	}
 }

@@ -91,7 +91,7 @@ func runServer(options options) error {
 		Version:       version,
 		TrustedProxies: splitList(options.trustedProxies), EncryptionKey: os.Getenv("APP_ENCRYPTION_KEY"),
 		GitHubToken: os.Getenv("GITHUB_TOKEN"), GitHubBaseURL: os.Getenv("GITHUB_API_URL"),
-		NVDApiKey: os.Getenv("NVD_API_KEY"), NVDBaseURL: os.Getenv("NVD_API_URL"), DebianBaseURL: os.Getenv("DEBIAN_TRACKER_URL"),
+		NVDApiKey: os.Getenv("NVD_API_KEY"), NVDBaseURL: os.Getenv("NVD_API_URL"), DebianBaseURL: os.Getenv("DEBIAN_TRACKER_URL"), DebianSearchBaseURL: os.Getenv("DEBIAN_SOURCES_URL"),
 		MistralAPIKey: os.Getenv("MISTRAL_API_KEY"), MistralModel: os.Getenv("MISTRAL_MODEL"), MistralBaseURL: os.Getenv("MISTRAL_BASE_URL"),
 		AllowPrivateNotificationTargets: envBool("ALLOW_PRIVATE_NOTIFICATION_TARGETS", false),
 		DisableScheduler:                envBool("UPDATE_RADAR_DISABLE_SCHEDULER", false),
