@@ -204,10 +204,14 @@ func (s *Server) rateLimit(e *core.RequestEvent) error {
 		limit = 10
 	case path == "/api/v1/auth/register":
 		limit = 5
+	case path == "/api/v1/auth/password":
+		limit, key = 5, s.rateKey(e, key)
 	case strings.HasPrefix(path, "/api/v1/imports/"):
 		limit, key = 12, s.rateKey(e, key)
 	case path == "/api/v1/checks":
 		limit, key = 6, s.rateKey(e, key)
+	case path == "/api/v1/products/discover":
+		limit, key = 10, s.rateKey(e, key)
 	case strings.HasSuffix(path, "/analysis"):
 		limit, key = 12, s.rateKey(e, key)
 	case strings.HasSuffix(path, "/test"):

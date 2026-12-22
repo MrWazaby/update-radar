@@ -6,7 +6,7 @@ const updateId = computed(() => typeof route.params.id === 'string' ? route.para
 
 <template>
   <div class="page-stack">
-    <PageHeader title="Update evidence" description="Source evidence, imported applicability, advisory analysis, and your reversible decision history.">
+    <PageHeader title="Update evidence" description="Source evidence, imported applicability, Mistral analysis, and your reversible decision history.">
       <template #actions><NuxtLink to="/updates" class="button button-secondary"><AppIcon name="arrow" :size="15" /> Back to all updates</NuxtLink></template>
     </PageHeader>
     <UpdateDetailView v-if="updateId" :update-id="updateId" />

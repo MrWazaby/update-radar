@@ -15,7 +15,7 @@ async function load() {
   try {
     data.value = await apiFetch<HostsResponse>('/api/v1/hosts')
   } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : 'Manual snapshots could not be loaded.'
+    error.value = cause instanceof ApiError ? cause.message : 'Manual server snapshots could not be loaded.'
   } finally {
     loading.value = false
   }
@@ -40,7 +40,7 @@ onMounted(load)
 
     <section aria-labelledby="snapshots-title">
       <div class="section-heading"><div><h2 id="snapshots-title">Imported snapshots</h2><p>Manual import / package matching and applicability / no live telemetry</p></div><span class="badge badge-neutral">{{ data.hosts.length }} snapshot{{ data.hosts.length === 1 ? '' : 's' }}</span></div>
-      <LoadingRows v-if="loading" :rows="3" label="Loading manual snapshots" />
+      <LoadingRows v-if="loading" :rows="3" label="Loading manual server snapshots" />
       <EmptyState v-else-if="!data.hosts.length" title="No host snapshots" description="Download the offline script, run it manually, and import the resulting JSON report here." icon="host"><a href="#import-inventory" class="button button-primary">Import your first report</a></EmptyState>
       <template v-else>
         <div class="panel desktop-table table-wrap">

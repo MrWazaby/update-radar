@@ -342,7 +342,7 @@ func assessmentDTO(record *core.Record) map[string]any {
 		"input_hash": record.GetString("input_hash"), "urgency": record.GetString("urgency"), "confidence": record.GetString("confidence"),
 		"rationale": record.GetString("rationale"), "recommended_action": record.GetString("recommended_action"),
 		"evidence_refs": exportedField(record, "evidence_refs"), "timestamp": formatDate(record, "timestamp"),
-		"label": "Mistral assessment", "advisory": true,
+		"label": "Mistral analysis", "advisory": true,
 	}
 }
 

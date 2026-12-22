@@ -155,7 +155,7 @@ export interface Assessment {
   recommended_action: string
   evidence_refs: string[]
   timestamp: string
-  label: 'Mistral assessment'
+  label: 'Mistral analysis'
   advisory: true
 }
 

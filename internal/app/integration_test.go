@@ -465,8 +465,8 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 	}
 
 	response = environment.request(t, http.MethodGet, "/api/v1/scripts/update-radar-inventory.sh", "", "", nil)
-	if response.Status != http.StatusUnauthorized {
-		t.Fatalf("script download without auth status %d", response.Status)
+	if response.Status != http.StatusOK || !strings.Contains(string(response.Body), "set -euo pipefail") {
+		t.Fatalf("public script download without auth status %d: %s", response.Status, response.Body)
 	}
 	response = environment.request(t, http.MethodGet, "/api/v1/scripts/update-radar-inventory.sh", owner.Token, "", nil)
 	if response.Status != http.StatusOK || !strings.Contains(string(response.Body), "set -euo pipefail") {

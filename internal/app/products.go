@@ -66,6 +66,25 @@ func (s *Server) handleProducts(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{"products": result, "total": len(result)})
 }
 
+func (s *Server) handleDiscoverProducts(e *core.RequestEvent) error {
+	query := strings.TrimSpace(e.Request.URL.Query().Get("q"))
+	if query == "" {
+		return e.BadRequestError("Enter a repository search query.", nil)
+	}
+	if len(query) > 200 {
+		return e.BadRequestError("Search query must not exceed 200 characters.", nil)
+	}
+	candidates, err := s.GitHub.SearchRepositories(e.Request.Context(), query, 12)
+	if err != nil {
+		return e.JSON(http.StatusBadGateway, map[string]any{
+			"code":    http.StatusBadGateway,
+			"message": "Live GitHub repository search is unavailable right now. Try again shortly.",
+			"data":    map[string]any{},
+		})
+	}
+	return e.JSON(http.StatusOK, map[string]any{"results": candidates, "total": len(candidates)})
+}
+
 func productDTO(record *core.Record, subscription *core.Record) map[string]any {
 	return map[string]any{
 		"id":                     record.Id,

@@ -88,6 +88,7 @@ func runServer(options options) error {
 	config := radar.Config{
 		DataDir: options.dataDir, ListenAddress: options.listenAddress, Port: options.port,
 		ExternalURL: options.externalURL, TLSCert: options.tlsCert, TLSKey: options.tlsKey,
+		Version:       version,
 		TrustedProxies: splitList(options.trustedProxies), EncryptionKey: os.Getenv("APP_ENCRYPTION_KEY"),
 		GitHubToken: os.Getenv("GITHUB_TOKEN"), GitHubBaseURL: os.Getenv("GITHUB_API_URL"),
 		NVDApiKey: os.Getenv("NVD_API_KEY"), NVDBaseURL: os.Getenv("NVD_API_URL"), DebianBaseURL: os.Getenv("DEBIAN_TRACKER_URL"),

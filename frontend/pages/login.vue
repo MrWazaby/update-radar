@@ -65,7 +65,7 @@ async function submit() {
         <ul class="login-points">
           <li><AppIcon name="shield" :size="17" /><span>GitHub, NVD, and Debian evidence</span></li>
           <li><AppIcon name="file" :size="17" /><span>Manual JSON snapshots only</span></li>
-          <li><AppIcon name="check" :size="17" /><span>Advisory analysis, never automatic remediation</span></li>
+          <li><AppIcon name="check" :size="17" /><span>Mistral analysis, never automatic remediation</span></li>
         </ul>
       </section>
       <section class="login-form-panel" aria-labelledby="login-form-title">

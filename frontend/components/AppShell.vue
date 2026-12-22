@@ -1,13 +1,17 @@
 <script setup lang="ts">
+import { apiFetch } from '~/composables/useApi'
+
 const route = useRoute()
 const auth = useAuth()
 const mobileOpen = ref(false)
+const meta = ref<{ version: string; repository: string }>({ version: '', repository: 'https://github.com/MrWazaby/update-radar' })
 
 const navigation = [
   { label: 'Triage queue', to: '/', icon: 'radar', exact: true },
   { label: 'All updates', to: '/updates', icon: 'queue', exact: false },
   { label: 'Products', to: '/products', icon: 'products', exact: false },
   { label: 'Host snapshots', to: '/hosts', icon: 'host', exact: false },
+  { label: 'Preferences', to: '/settings/general', icon: 'settings', exact: false },
   { label: 'Notifications', to: '/settings/notifications', icon: 'bell', exact: false },
   { label: 'Integrations', to: '/settings/integrations', icon: 'integrations', exact: false }
 ]
@@ -17,6 +21,14 @@ function active(item: { to: string; exact: boolean }) {
 }
 
 watch(() => route.fullPath, () => { mobileOpen.value = false })
+
+onMounted(async () => {
+  try {
+    meta.value = await apiFetch<{ version: string; repository: string }>('/api/v1/meta')
+  } catch {
+    meta.value = { version: '', repository: 'https://github.com/MrWazaby/update-radar' }
+  }
+})
 </script>
 
 <template>
@@ -29,14 +41,14 @@ watch(() => route.fullPath, () => { mobileOpen.value = false })
         </button>
         <NuxtLink to="/" class="brand" aria-label="Update Radar dashboard">
           <span class="brand-mark"><AppIcon name="radar" :size="22" /></span>
-          <span>
+          <span class="brand-text">
             <span class="brand-name">Update Radar</span>
             <span class="brand-sub">Maintenance console</span>
           </span>
         </NuxtLink>
       </div>
       <div class="app-header-group">
-        <span class="brand-sub desktop-only">UTC storage · manual snapshots</span>
+        <span class="brand-sub desktop-only">UTC storage · manual server snapshots</span>
         <ThemeToggle />
         <span class="brand-sub desktop-only break-anywhere">{{ auth.user.value?.email }}</span>
         <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" @click="auth.logout">
@@ -53,8 +65,12 @@ watch(() => route.fullPath, () => { mobileOpen.value = false })
           </NuxtLink>
         </nav>
         <div class="nav-footer">
-          <strong>Manual snapshots only</strong>
+          <strong>Manual server snapshots only</strong>
           No host agents, live telemetry, or automatic remediation.
+          <div class="nav-meta">
+            <span v-if="meta.version" class="mono">v{{ meta.version }}</span>
+            <a :href="meta.repository" target="_blank" rel="noopener noreferrer nofollow">GitHub <AppIcon name="external" :size="11" /></a>
+          </div>
         </div>
       </aside>
       <main id="main-content" class="app-main" tabindex="-1">
@@ -79,8 +95,12 @@ watch(() => route.fullPath, () => { mobileOpen.value = false })
           </NuxtLink>
         </nav>
         <div class="nav-footer">
-          <strong>Manual snapshots only</strong>
+          <strong>Manual server snapshots only</strong>
           No host agents, live telemetry, or automatic remediation.
+          <div class="nav-meta">
+            <span v-if="meta.version" class="mono">v{{ meta.version }}</span>
+            <a :href="meta.repository" target="_blank" rel="noopener noreferrer nofollow">GitHub <AppIcon name="external" :size="11" /></a>
+          </div>
         </div>
       </div>
     </USlideover>

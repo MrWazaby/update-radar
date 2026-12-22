@@ -34,11 +34,14 @@ async function checkNow() {
   checking.value = true
   checkMessage.value = ''
   try {
-    const result = await apiFetch<{ results: Array<{ product_id: string; status: string; message: string }> }>('/api/v1/checks', { method: 'POST', body: {} })
+    const result = await apiFetch<{ results: Array<{ product_id: string; status: string; message: string; sources?: Array<{ name: string; status: string }> }> }>('/api/v1/checks', { method: 'POST', body: {} })
     const failed = result.results.filter(item => item.status === 'failed').length
     const cooldown = result.results.filter(item => item.status === 'cooldown').length
-    checkMessage.value = `${result.results.length} product checks finished. ${failed} failed; ${cooldown} in cooldown. Last known good source data is retained.`
-    toast.add({ title: failed ? 'Checks finished with source errors' : 'Manual checks finished', description: checkMessage.value, color: failed ? 'yellow' : 'green' })
+    const sourceErrors = result.results.reduce((total, item) => total + (item.sources || []).filter(source => source.status === 'failed').length, 0)
+    const parts = [`${result.results.length} product checks finished.`, `${failed} failed; ${cooldown} in cooldown.`]
+    if (sourceErrors > 0) parts.push(`${sourceErrors} source error${sourceErrors === 1 ? '' : 's'}; last known good source data is retained.`)
+    checkMessage.value = parts.join(' ')
+    toast.add({ title: failed ? 'Checks finished with source errors' : sourceErrors ? 'Checks finished with some source errors' : 'Manual checks finished', description: checkMessage.value, color: failed || sourceErrors ? 'yellow' : 'green' })
     await load()
   } catch (cause) {
     checkMessage.value = cause instanceof ApiError ? cause.message : 'Manual checks could not be started.'
@@ -53,7 +56,7 @@ watch(refreshKey, load)
 
 <template>
   <div class="page-stack">
-    <PageHeader title="Update triage" description="Evidence in. Decisions stay yours. Severity is deterministic; Mistral urgency is advisory only.">
+    <PageHeader title="Update triage" description="Evidence in. Decisions stay yours. Severity is deterministic; Mistral analysis never overrides it.">
       <template #actions>
         <UButton type="button" color="gray" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton>
         <UButton type="button" icon="i-heroicons-arrow-path-rounded-square" :loading="checking" @click="checkNow">Check now</UButton>

@@ -46,7 +46,7 @@ async function copyCommand() {
       <pre v-if="command"><code>{{ command }}</code></pre>
       <p v-else class="field-error">Set the server’s external URL to a valid HTTP(S) origin to generate the copyable command. The browser download above always uses this same origin.</p>
       <p v-if="copyError" class="field-error" role="alert">{{ copyError }}</p>
-      <p class="field-hint">The token is requested interactively and is never embedded in the command. <span class="mono">UPDATE_RADAR_URL</span> uses the configured external origin. Curl is used only for this user-mediated download; the inventory script itself makes no network connections.</p>
+      <p class="field-hint">No sign-in or token is required to download the script. <span class="mono">UPDATE_RADAR_URL</span> uses the configured external origin. Curl is used only for this user-mediated download; the inventory script itself makes no network connections.</p>
     </div>
   </section>
 </template>
