@@ -1,0 +1,13 @@
+.git
+.github
+frontend/node_modules
+frontend/.output
+frontend/.nuxt
+dist
+pb_data
+web/*
+!web/.gitkeep
+Dockerfile
+.dockerignore
+docs
+*.md
