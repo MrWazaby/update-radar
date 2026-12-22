@@ -1,0 +1,354 @@
+package app
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+)
+
+type productInput struct {
+	Name                string   `json:"name"`
+	Vendor              string   `json:"vendor"`
+	Description         string   `json:"description"`
+	Homepage            string   `json:"homepage"`
+	RepositoryOwner     string   `json:"repository_owner"`
+	RepositoryName      string   `json:"repository_name"`
+	PackageNames        []string `json:"package_names"`
+	DebianSourcePackage string   `json:"debian_source_package"`
+	CPE                 string   `json:"cpe"`
+	PURL                string   `json:"purl"`
+	Ecosystem           string   `json:"ecosystem"`
+	CVEIDs              []string `json:"cve_ids"`
+}
+
+var (
+	productRepoPart = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	productCVEID    = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
+	slugPattern     = regexp.MustCompile(`[^a-z0-9]+`)
+)
+
+func (s *Server) handleProducts(e *core.RequestEvent) error {
+	records, err := s.App.FindRecordsByFilter("products", "enabled = true && (owner = '' || owner = {:user})", "name", 500, 0, dbx.Params{"user": e.Auth.Id})
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	subscriptions, err := s.App.FindRecordsByFilter("subscriptions", "user = {:user}", "", 1000, 0, dbx.Params{"user": e.Auth.Id})
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	byProduct := map[string]*core.Record{}
+	for _, subscription := range subscriptions {
+		byProduct[subscription.GetString("product")] = subscription
+	}
+	reviewCounts := map[string]int{}
+	reviews, err := s.App.FindRecordsByFilter("product_vulnerabilities", "matching_confidence = 'low'", "", 1000, 0)
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	for _, review := range reviews {
+		reviewCounts[review.GetString("product")]++
+	}
+	result := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		item := productDTO(record, byProduct[record.Id])
+		item["review_count"] = reviewCounts[record.Id]
+		result = append(result, item)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"products": result, "total": len(result)})
+}
+
+func productDTO(record *core.Record, subscription *core.Record) map[string]any {
+	return map[string]any{
+		"id":                     record.Id,
+		"name":                   record.GetString("name"),
+		"slug":                   record.GetString("slug"),
+		"vendor":                 record.GetString("vendor"),
+		"description":            record.GetString("description"),
+		"homepage":               record.GetString("homepage"),
+		"repository_owner":       record.GetString("repository_owner"),
+		"repository_name":        record.GetString("repository_name"),
+		"package_names":          exportedField(record, "package_names"),
+		"debian_source_package":  record.GetString("debian_source_package"),
+		"cpe":                    record.GetString("cpe"),
+		"purl":                   record.GetString("purl"),
+		"ecosystem":              record.GetString("ecosystem"),
+		"custom":                 record.GetString("owner") != "",
+		"vulnerability_matching": exportedField(record, "vulnerability_matching"),
+		"cve_ids":                metadataCVEIDs(record),
+		"created":                formatDate(record, "created"),
+		"updated":                formatDate(record, "updated"),
+		"subscription":           subscriptionDTO(subscription),
+	}
+}
+
+func metadataCVEIDs(record *core.Record) []string {
+	metadata, ok := exportedField(record, "metadata").(map[string]any)
+	if !ok {
+		return []string{}
+	}
+	value, ok := metadata["cve_ids"].([]any)
+	if !ok {
+		return []string{}
+	}
+	result := make([]string, 0, len(value))
+	for _, item := range value {
+		if text, ok := item.(string); ok {
+			result = append(result, text)
+		}
+	}
+	return result
+}
+
+func subscriptionDTO(record *core.Record) any {
+	if record == nil {
+		return nil
+	}
+	return map[string]any{
+		"id":                     record.Id,
+		"enabled":                record.GetBool("enabled"),
+		"include_prereleases":    record.GetBool("include_prereleases"),
+		"release_notifications":  record.GetBool("release_notifications"),
+		"security_notifications": record.GetBool("security_notifications"),
+		"mistral_analysis":       record.GetBool("mistral_analysis"),
+		"created":                formatDate(record, "created"),
+		"updated":                formatDate(record, "updated"),
+	}
+}
+
+func (s *Server) handleSubscribe(e *core.RequestEvent) error {
+	product, err := accessibleProduct(s.App, e.Request.PathValue("id"), e.Auth.Id)
+	if err != nil {
+		return e.NotFoundError("Product not found.", nil)
+	}
+	var body struct {
+		Enabled               *bool `json:"enabled"`
+		IncludePrereleases    *bool `json:"include_prereleases"`
+		ReleaseNotifications  *bool `json:"release_notifications"`
+		SecurityNotifications *bool `json:"security_notifications"`
+		MistralAnalysis       *bool `json:"mistral_analysis"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError("Invalid subscription settings.", nil)
+	}
+	var subscription *core.Record
+	err = s.App.RunInTransaction(func(txApp core.App) error {
+		record, err := subscriptionFor(txApp, e.Auth.Id, product.Id)
+		if errors.Is(err, sql.ErrNoRows) {
+			record = core.NewRecord(mustCollection(txApp, "subscriptions"))
+			record.Set("user", e.Auth.Id)
+			record.Set("product", product.Id)
+			record.Set("enabled", true)
+			record.Set("include_prereleases", false)
+			record.Set("release_notifications", true)
+			record.Set("security_notifications", true)
+			record.Set("mistral_analysis", false)
+		} else if err != nil {
+			return err
+		}
+		setBoolIfProvided(record, "enabled", body.Enabled)
+		setBoolIfProvided(record, "include_prereleases", body.IncludePrereleases)
+		setBoolIfProvided(record, "release_notifications", body.ReleaseNotifications)
+		setBoolIfProvided(record, "security_notifications", body.SecurityNotifications)
+		setBoolIfProvided(record, "mistral_analysis", body.MistralAnalysis)
+		if err := txApp.Save(record); err != nil {
+			return err
+		}
+		subscription = record
+		if err := ensureProductStates(txApp, e.Auth.Id, product.Id); err != nil {
+			return err
+		}
+		return s.backfillReleases(txApp, e.Auth.Id, product.Id)
+	})
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"product": productDTO(product, subscription), "subscription": subscriptionDTO(subscription)})
+}
+
+func setBoolIfProvided(record *core.Record, field string, value *bool) {
+	if value != nil {
+		record.Set(field, *value)
+	}
+}
+
+func (s *Server) handleUnsubscribe(e *core.RequestEvent) error {
+	product, err := accessibleProduct(s.App, e.Request.PathValue("id"), e.Auth.Id)
+	if err != nil {
+		return e.NotFoundError("Product not found.", nil)
+	}
+	subscription, err := subscriptionFor(s.App, e.Auth.Id, product.Id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e.NotFoundError("Subscription not found.", nil)
+	}
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	if err := s.App.Delete(subscription); err != nil {
+		return s.internalError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleCreateProduct(e *core.RequestEvent) error {
+	var input productInput
+	if err := e.BindBody(&input); err != nil {
+		return e.BadRequestError("Invalid custom product.", nil)
+	}
+	if err := validateProductInput(&input); err != nil {
+		return e.BadRequestError(err.Error(), nil)
+	}
+	var created *core.Record
+	var subscription *core.Record
+	var err error
+	err = s.App.RunInTransaction(func(txApp core.App) error {
+		record := core.NewRecord(mustCollection(txApp, "products"))
+		applyProductInput(record, &input)
+		record.Set("owner", e.Auth.Id)
+		record.Set("enabled", true)
+		record.Set("slug", uniqueProductSlug(input.Name, e.Auth.Id))
+		if err := txApp.Save(record); err != nil {
+			return err
+		}
+		created = record
+		subscription, err = ensureSubscription(txApp, e.Auth.Id, record.Id)
+		return err
+	})
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	return e.JSON(http.StatusCreated, productDTO(created, subscription))
+}
+
+func (s *Server) handleUpdateProduct(e *core.RequestEvent) error {
+	record, err := s.App.FindFirstRecordByFilter("products", "id = {:id} && owner = {:user}", dbx.Params{"id": e.Request.PathValue("id"), "user": e.Auth.Id})
+	if err != nil {
+		return e.NotFoundError("Custom product not found.", nil)
+	}
+	var input productInput
+	if err := e.BindBody(&input); err != nil {
+		return e.BadRequestError("Invalid custom product.", nil)
+	}
+	if err := validateProductInput(&input); err != nil {
+		return e.BadRequestError(err.Error(), nil)
+	}
+	applyProductInput(record, &input)
+	if err := s.App.Save(record); err != nil {
+		return s.internalError(e, err)
+	}
+	subscription, _ := subscriptionFor(s.App, e.Auth.Id, record.Id)
+	return e.JSON(http.StatusOK, productDTO(record, subscription))
+}
+
+func (s *Server) handleDeleteProduct(e *core.RequestEvent) error {
+	record, err := s.App.FindFirstRecordByFilter("products", "id = {:id} && owner = {:user}", dbx.Params{"id": e.Request.PathValue("id"), "user": e.Auth.Id})
+	if err != nil {
+		return e.NotFoundError("Custom product not found.", nil)
+	}
+	err = s.App.RunInTransaction(func(txApp core.App) error {
+		packages, err := txApp.FindRecordsByFilter("host_packages", "matched_product = {:product}", "", 0, 0, dbx.Params{"product": record.Id})
+		if err != nil {
+			return err
+		}
+		for _, item := range packages {
+			item.Set("matched_product", "")
+			item.Set("match_confidence", "unmatched")
+			if err := txApp.Save(item); err != nil {
+				return err
+			}
+		}
+		return txApp.Delete(record)
+	})
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+func applyProductInput(record *core.Record, input *productInput) {
+	record.Set("name", strings.TrimSpace(input.Name))
+	record.Set("vendor", strings.TrimSpace(input.Vendor))
+	record.Set("description", strings.TrimSpace(input.Description))
+	record.Set("homepage", strings.TrimSpace(input.Homepage))
+	record.Set("repository_owner", strings.TrimSpace(input.RepositoryOwner))
+	record.Set("repository_name", strings.TrimSpace(input.RepositoryName))
+	record.Set("package_names", input.PackageNames)
+	record.Set("debian_source_package", strings.TrimSpace(input.DebianSourcePackage))
+	record.Set("cpe", strings.TrimSpace(input.CPE))
+	record.Set("purl", strings.TrimSpace(input.PURL))
+	record.Set("ecosystem", input.Ecosystem)
+	record.Set("vulnerability_matching", map[string]any{"keyword": strings.TrimSpace(input.Name)})
+	record.Set("metadata", map[string]any{"cve_ids": input.CVEIDs})
+}
+
+func validateProductInput(input *productInput) error {
+	input.Name = strings.TrimSpace(input.Name)
+	input.Ecosystem = strings.TrimSpace(input.Ecosystem)
+	if input.Name == "" || len(input.Name) > 120 {
+		return errors.New("Product name must contain 1 to 120 characters.")
+	}
+	if input.Ecosystem == "" {
+		input.Ecosystem = "semver"
+	}
+	if input.Ecosystem != "semver" && input.Ecosystem != "debian" {
+		return errors.New("Ecosystem must be semver or debian.")
+	}
+	if len(input.Vendor) > 120 || len(input.Description) > 5000 || len(input.DebianSourcePackage) > 255 || len(input.CPE) > 1000 || len(input.PURL) > 1000 {
+		return errors.New("One or more product fields are too long.")
+	}
+	if input.Homepage != "" {
+		parsed, err := url.ParseRequestURI(input.Homepage)
+		if err != nil || parsed.User != nil || parsed.Scheme != "https" && parsed.Scheme != "http" {
+			return errors.New("Homepage must be a valid HTTP(S) URL without credentials.")
+		}
+	}
+	if (input.RepositoryOwner == "") != (input.RepositoryName == "") {
+		return errors.New("GitHub repository owner and name must be provided together.")
+	}
+	if input.RepositoryOwner != "" && (!productRepoPart.MatchString(input.RepositoryOwner) || !productRepoPart.MatchString(input.RepositoryName)) {
+		return errors.New("GitHub repository owner or name is invalid.")
+	}
+	if len(input.PackageNames) > 50 {
+		return errors.New("A custom product can contain at most 50 package names.")
+	}
+	for index, name := range input.PackageNames {
+		input.PackageNames[index] = strings.TrimSpace(name)
+		if input.PackageNames[index] == "" || len(input.PackageNames[index]) > 255 {
+			return fmt.Errorf("Package name %d is invalid.", index+1)
+		}
+	}
+	if len(input.CVEIDs) > 100 {
+		return errors.New("Explicit CVE mappings are limited to 100 entries.")
+	}
+	for _, identifier := range input.CVEIDs {
+		if !productCVEID.MatchString(identifier) {
+			return errors.New("Explicit CVE mappings contain an invalid CVE ID.")
+		}
+	}
+	return nil
+}
+
+func uniqueProductSlug(name, userID string) string {
+	base := strings.Trim(slugPattern.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if base == "" {
+		base = "product"
+	}
+	if len(base) > 80 {
+		base = base[:80]
+	}
+	random := make([]byte, 4)
+	_, _ = rand.Read(random)
+	prefix := userID
+	if len(prefix) > 8 {
+		prefix = prefix[:8]
+	}
+	return fmt.Sprintf("%s-%s-%s", base, prefix, hex.EncodeToString(random))
+}

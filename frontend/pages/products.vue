@@ -1,0 +1,314 @@
+<script setup lang="ts">
+import type { Product, Subscription, Vulnerability } from '~/types/radar'
+import { apiFetch, ApiError } from '~/composables/useApi'
+
+useHead({ title: 'Products · Update Radar' })
+const toast = useToast()
+const products = ref<Product[]>([])
+const loading = ref(true)
+const error = ref('')
+const q = ref('')
+const filter = ref<'all' | 'subscribed' | 'custom' | 'review'>('all')
+const updatingId = ref('')
+const checkingId = ref('')
+const customOpen = ref(false)
+const editingId = ref('')
+const formError = ref('')
+const savingProduct = ref(false)
+const reviewOpen = ref(false)
+const reviewProduct = ref<Product | null>(null)
+const reviews = ref<Vulnerability[]>([])
+const reviewLoading = ref(false)
+const reviewError = ref('')
+const confirmAction = ref<{ type: 'unsubscribe' | 'delete'; product: Product } | null>(null)
+const confirmLoading = ref(false)
+
+interface ProductForm {
+  name: string
+  vendor: string
+  description: string
+  homepage: string
+  repository_owner: string
+  repository_name: string
+  package_names: string
+  debian_source_package: string
+  cpe: string
+  purl: string
+  ecosystem: 'semver' | 'debian'
+  cve_ids: string
+}
+
+function blankForm(): ProductForm {
+  return { name: '', vendor: '', description: '', homepage: '', repository_owner: '', repository_name: '', package_names: '', debian_source_package: '', cpe: '', purl: '', ecosystem: 'semver', cve_ids: '' }
+}
+
+const form = ref<ProductForm>(blankForm())
+const filteredProducts = computed(() => {
+  const needle = q.value.trim().toLowerCase()
+  return products.value.filter(item => {
+    if (filter.value === 'subscribed' && !item.subscription?.enabled) return false
+    if (filter.value === 'custom' && !item.custom) return false
+    if (filter.value === 'review' && !item.review_count) return false
+    if (!needle) return true
+    return [item.name, item.vendor, item.description, item.repository_owner, item.repository_name, item.package_names.join(' '), item.debian_source_package].join(' ').toLowerCase().includes(needle)
+  })
+})
+const subscribedCount = computed(() => products.value.filter(item => item.subscription?.enabled).length)
+const reviewCount = computed(() => products.value.reduce((total, item) => total + (item.review_count || 0), 0))
+
+function setFilter(value: string) {
+  if (value === 'all' || value === 'subscribed' || value === 'custom' || value === 'review') filter.value = value
+}
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await apiFetch<{ products: Product[] }>('/api/v1/products')
+    products.value = result.products
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The product catalog could not be loaded.'
+  } finally {
+    loading.value = false
+  }
+}
+
+function replaceProduct(updated: Product) {
+  const index = products.value.findIndex(item => item.id === updated.id)
+  if (index >= 0) products.value[index] = { ...updated, review_count: products.value[index]?.review_count || 0 }
+}
+
+async function subscribe(item: Product) {
+  updatingId.value = item.id
+  error.value = ''
+  try {
+    const result = await apiFetch<{ product: Product; subscription: Subscription }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { enabled: true } })
+    replaceProduct(result.product)
+    toast.add({ title: `${item.name} subscribed`, description: 'Existing evidence was backfilled into your queue.', color: 'green' })
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The subscription could not be changed.'
+  } finally {
+    updatingId.value = ''
+  }
+}
+
+async function setEnabled(item: Product, event: Event) {
+  if (!item.subscription) return
+  const enabled = (event.target as HTMLInputElement).checked
+  updatingId.value = item.id
+  try {
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, enabled } })
+    replaceProduct(result.product)
+    toast.add({ title: enabled ? 'Subscription enabled' : 'Subscription paused', description: `${item.name} policies were preserved.`, color: 'green' })
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The subscription could not be changed.'
+    await load()
+  } finally {
+    updatingId.value = ''
+  }
+}
+
+async function updatePolicy(item: Product, field: 'include_prereleases' | 'release_notifications' | 'security_notifications' | 'mistral_analysis', event: Event) {
+  if (!item.subscription) return
+  const value = (event.target as HTMLInputElement).checked
+  updatingId.value = item.id
+  error.value = ''
+  try {
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, [field]: value } })
+    replaceProduct(result.product)
+    toast.add({ title: 'Subscription policy saved', description: field === 'mistral_analysis' ? 'Mistral analysis is advisory only and never changes workflow state.' : `${item.name} notification policy updated.`, color: 'green' })
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The subscription policy could not be saved.'
+    await load()
+  } finally {
+    updatingId.value = ''
+  }
+}
+
+async function checkProduct(item: Product) {
+  checkingId.value = item.id
+  error.value = ''
+  try {
+    const result = await apiFetch<{ results: Array<{ status: string; message: string }> }>('/api/v1/checks', { method: 'POST', body: { product_id: item.id } })
+    const check = result.results[0]
+    if (check?.status === 'failed') error.value = `${item.name}: ${check.message}`
+    else toast.add({ title: check?.status === 'cooldown' ? 'Manual check cooldown' : 'Manual check complete', description: check?.message, color: check?.status === 'cooldown' ? 'yellow' : 'green' })
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The manual check could not be started.'
+  } finally {
+    checkingId.value = ''
+  }
+}
+
+function openCreate() {
+  editingId.value = ''
+  form.value = blankForm()
+  formError.value = ''
+  customOpen.value = true
+}
+
+function openEdit(item: Product) {
+  editingId.value = item.id
+  form.value = { name: item.name, vendor: item.vendor, description: item.description, homepage: item.homepage, repository_owner: item.repository_owner, repository_name: item.repository_name, package_names: item.package_names.join(', '), debian_source_package: item.debian_source_package, cpe: item.cpe, purl: item.purl, ecosystem: item.ecosystem, cve_ids: item.cve_ids.join(', ') }
+  formError.value = ''
+  customOpen.value = true
+}
+
+async function saveProduct() {
+  formError.value = ''
+  if (!form.value.name.trim()) {
+    formError.value = 'Product name is required.'
+    return
+  }
+  savingProduct.value = true
+  const body = { ...form.value, package_names: form.value.package_names.split(',').map(value => value.trim()).filter(Boolean), cve_ids: form.value.cve_ids.split(',').map(value => value.trim().toUpperCase()).filter(Boolean) }
+  try {
+    const result = await apiFetch<Product>(editingId.value ? `/api/v1/products/${editingId.value}` : '/api/v1/products', { method: editingId.value ? 'PATCH' : 'POST', body })
+    if (editingId.value) replaceProduct(result)
+    customOpen.value = false
+    toast.add({ title: editingId.value ? 'Custom product updated' : 'Custom product created', description: 'Only your account can access this custom catalog entry.', color: 'green' })
+    await load()
+  } catch (cause) {
+    formError.value = cause instanceof ApiError ? cause.message : 'The custom product could not be saved.'
+  } finally {
+    savingProduct.value = false
+  }
+}
+
+async function openReview(item: Product) {
+  reviewProduct.value = item
+  reviewOpen.value = true
+  reviewLoading.value = true
+  reviewError.value = ''
+  reviews.value = []
+  try {
+    const result = await apiFetch<{ reviews: Vulnerability[] }>(`/api/v1/products/${item.id}/review`)
+    reviews.value = result.reviews
+  } catch (cause) {
+    reviewError.value = cause instanceof ApiError ? cause.message : 'Review matches could not be loaded.'
+  } finally {
+    reviewLoading.value = false
+  }
+}
+
+async function runConfirmedAction() {
+  if (!confirmAction.value) return
+  confirmLoading.value = true
+  const { type, product } = confirmAction.value
+  try {
+    if (type === 'delete') await apiFetch(`/api/v1/products/${product.id}`, { method: 'DELETE' })
+    else await apiFetch(`/api/v1/products/${product.id}/subscription`, { method: 'DELETE' })
+    confirmAction.value = null
+    toast.add({ title: type === 'delete' ? 'Custom product deleted' : 'Subscription removed', description: type === 'delete' ? 'Its imported package matches were returned to unmatched for review.' : 'Existing update decisions were not deleted.', color: 'green' })
+    await load()
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The requested change could not be completed.'
+    confirmAction.value = null
+  } finally {
+    confirmLoading.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="page-stack">
+    <PageHeader title="Product catalog" description="Subscribe to vendor products or add a private custom product with package and vulnerability matching data.">
+      <template #actions><UButton type="button" color="gray" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><UButton type="button" icon="i-heroicons-plus" @click="openCreate">Add custom product</UButton></template>
+    </PageHeader>
+    <ErrorAlert v-if="error" title="Product action needs attention" :message="error" retry-label="Reload catalog" @retry="load" />
+    <nav class="summary-strip" aria-label="Catalog filters">
+      <button type="button" class="summary-item" @click="setFilter('all')"><strong class="mono">{{ products.length }}</strong><span>Visible products</span></button>
+      <button type="button" class="summary-item" @click="setFilter('subscribed')"><strong class="mono">{{ subscribedCount }}</strong><span>Enabled subscriptions</span></button>
+      <button type="button" class="summary-item" @click="setFilter('custom')"><strong class="mono">{{ products.filter(item => item.custom).length }}</strong><span>Your custom products</span></button>
+      <button type="button" class="summary-item" @click="setFilter('review')"><strong class="mono">{{ reviewCount }}</strong><span>Low-confidence reviews</span></button>
+    </nav>
+    <div class="panel catalog-controls">
+      <div class="field filter-search"><label for="product-search">Search catalog</label><input id="product-search" v-model="q" type="search" placeholder="Name, vendor, package, repository…"></div>
+      <div class="tabs" role="tablist" aria-label="Catalog filters"><button v-for="value in ['all', 'subscribed', 'custom', 'review']" :key="value" type="button" role="tab" class="tab" :class="{ active: filter === value }" :aria-selected="filter === value" @click="setFilter(value)">{{ value === 'all' ? 'All' : value === 'subscribed' ? 'Subscribed' : value === 'custom' ? 'Custom' : 'Needs review' }}</button></div>
+    </div>
+    <LoadingRows v-if="loading" :rows="5" label="Loading product catalog" />
+    <EmptyState v-else-if="!filteredProducts.length" title="No products match" description="Clear the search or filter, or add a custom product for software missing from the catalog." icon="products"><UButton type="button" @click="openCreate">Add custom product</UButton></EmptyState>
+    <div v-else class="product-list">
+      <article v-for="item in filteredProducts" :key="item.id" class="panel product-row">
+        <div class="product-main">
+          <div class="spread product-title-line">
+            <div><h2>{{ item.name }}</h2><p>{{ item.vendor || 'Independent vendor' }} <span v-if="item.custom" class="badge badge-neutral">Custom / private</span></p></div>
+            <div class="inline"><span v-if="item.subscription?.enabled" class="badge badge-not_affected">Subscribed</span><span v-else-if="item.subscription" class="badge badge-neutral">Paused</span><span class="badge badge-neutral">{{ item.ecosystem }}</span></div>
+          </div>
+          <p>{{ item.description || 'No description supplied.' }}</p>
+          <dl class="product-facts">
+            <div v-if="item.repository_owner"><dt>GitHub</dt><dd class="mono"><a :href="`https://github.com/${item.repository_owner}/${item.repository_name}`" target="_blank" rel="noopener noreferrer nofollow">{{ item.repository_owner }}/{{ item.repository_name }}</a></dd></div>
+            <div v-if="item.package_names.length"><dt>Packages</dt><dd class="mono">{{ item.package_names.join(', ') }}</dd></div>
+            <div v-if="item.debian_source_package"><dt>Debian source</dt><dd class="mono">{{ item.debian_source_package }}</dd></div>
+            <div v-if="item.cpe"><dt>CPE</dt><dd class="mono break-anywhere">{{ item.cpe }}</dd></div>
+            <div v-if="item.purl"><dt>PURL</dt><dd class="mono break-anywhere">{{ item.purl }}</dd></div>
+          </dl>
+          <div class="inline product-links"><a v-if="item.homepage" :href="item.homepage" target="_blank" rel="noopener noreferrer nofollow" class="text-link">Vendor homepage <AppIcon name="external" :size="12" /></a><button v-if="item.review_count" type="button" class="text-button warning-text" @click="openReview(item)">{{ item.review_count }} low-confidence CVE match{{ item.review_count === 1 ? '' : 'es' }} to review</button></div>
+        </div>
+        <div class="product-actions">
+          <UButton v-if="!item.subscription?.enabled" type="button" size="sm" :loading="updatingId === item.id" @click="subscribe(item)">Subscribe</UButton>
+          <label v-else class="check-row"><input type="checkbox" :checked="item.subscription.enabled" :disabled="updatingId === item.id" @change="setEnabled(item, $event)"><span>Enabled</span></label>
+          <UButton v-if="item.subscription?.enabled" type="button" size="sm" color="gray" variant="soft" :loading="checkingId === item.id" @click="checkProduct(item)">Check now</UButton>
+          <UButton v-if="item.custom" type="button" size="sm" color="gray" variant="ghost" @click="openEdit(item)">Edit</UButton>
+          <UButton v-if="item.subscription" type="button" size="sm" color="gray" variant="ghost" @click="confirmAction = { type: 'unsubscribe', product: item }">Unsubscribe</UButton>
+          <UButton v-if="item.custom" type="button" size="sm" color="red" variant="ghost" @click="confirmAction = { type: 'delete', product: item }">Delete</UButton>
+        </div>
+        <details v-if="item.subscription" class="policy-details">
+          <summary>Subscription and notification policies</summary>
+          <div class="policy-grid">
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="updatingId === item.id" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.mistral_analysis" :disabled="updatingId === item.id" @change="updatePolicy(item, 'mistral_analysis', $event)"><span>Mistral analysis<small>Minimal evidence; advisory only.</small></span></label>
+          </div>
+        </details>
+      </article>
+    </div>
+
+    <UModal v-model="customOpen" :ui="{ width: 'max-w-3xl' }">
+      <form class="panel modal-panel" @submit.prevent="saveProduct">
+        <div class="spread"><div><h2>{{ editingId ? 'Edit custom product' : 'Add custom product' }}</h2><p>Private to your account. Provide only the source data you need.</p></div><button type="button" class="icon-button" aria-label="Close custom product form" @click="customOpen = false"><AppIcon name="x" :size="18" /></button></div>
+        <div class="form-grid">
+          <div class="field"><label for="product-name">Name *</label><input id="product-name" v-model="form.name" maxlength="120" required></div>
+          <div class="field"><label for="product-vendor">Vendor</label><input id="product-vendor" v-model="form.vendor" maxlength="120"></div>
+          <div class="field form-grid-full"><label for="product-description">Description</label><textarea id="product-description" v-model="form.description" maxlength="5000" /></div>
+          <div class="field form-grid-full"><label for="product-homepage">Homepage URL</label><input id="product-homepage" v-model="form.homepage" type="url" placeholder="https://vendor.example/product"></div>
+          <div class="field"><label for="repository-owner">GitHub owner</label><input id="repository-owner" v-model="form.repository_owner" placeholder="owner"></div>
+          <div class="field"><label for="repository-name">GitHub repository</label><input id="repository-name" v-model="form.repository_name" placeholder="repository"></div>
+          <div class="field form-grid-full"><label for="package-names">Linux package names</label><input id="package-names" v-model="form.package_names" placeholder="package-one, package-two"><p class="field-hint">Comma-separated, up to 50. Exact names produce high-confidence import matches.</p></div>
+          <div class="field"><label for="debian-source">Debian source package</label><input id="debian-source" v-model="form.debian_source_package" class="mono"></div>
+          <div class="field"><label for="product-ecosystem">Version ecosystem</label><select id="product-ecosystem" v-model="form.ecosystem" class="input"><option value="semver">Semantic version</option><option value="debian">Debian version</option></select></div>
+          <div class="field form-grid-full"><label for="product-cpe">CPE match data</label><input id="product-cpe" v-model="form.cpe" class="mono" maxlength="1000"></div>
+          <div class="field form-grid-full"><label for="product-purl">PURL match data</label><input id="product-purl" v-model="form.purl" class="mono" maxlength="1000"></div>
+          <div class="field form-grid-full"><label for="product-cves">Explicit CVE mappings</label><textarea id="product-cves" v-model="form.cve_ids" class="mono" placeholder="CVE-2025-0001, CVE-2025-0002" /><p class="field-hint">Comma-separated, up to 100. Keyword-only NVD matches remain low confidence.</p></div>
+        </div>
+        <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
+        <div class="inline modal-actions"><UButton type="submit" :loading="savingProduct">{{ editingId ? 'Save custom product' : 'Create and subscribe' }}</UButton><UButton type="button" color="gray" variant="ghost" @click="customOpen = false">Cancel</UButton></div>
+      </form>
+    </UModal>
+
+    <USlideover v-model="reviewOpen" :ui="{ width: 'max-w-2xl' }">
+      <div class="panel slideover-panel">
+        <div class="spread"><div><h2>Low-confidence CVE review</h2><p>{{ reviewProduct?.name }}</p></div><button type="button" class="icon-button" aria-label="Close review" @click="reviewOpen = false"><AppIcon name="x" :size="18" /></button></div>
+        <div class="notice notice-warning"><AppIcon name="alert" :size="17" /><p>Keyword-only matches are not confirmed applicability. They do not silently create subscriptions or confirmed updates.</p></div>
+        <LoadingRows v-if="reviewLoading" :rows="3" label="Loading low-confidence matches" />
+        <ErrorAlert v-else-if="reviewError" title="Review unavailable" :message="reviewError" />
+        <EmptyState v-else-if="!reviews.length" title="No low-confidence matches" description="This product has no keyword-only CVE mappings waiting for review." icon="check" />
+        <div v-else class="stack">
+          <article v-for="item in reviews" :key="item.mapping_id" class="review-item"><div class="spread"><h3 class="mono">{{ item.cve_id }}</h3><StateBadge kind="severity" :value="item.severity" /></div><p>{{ item.summary }}</p><p v-if="item.affected_range" class="mono">Range: {{ item.affected_range }}</p><p v-if="item.fixed_version" class="mono">Fixed: {{ item.fixed_version }}</p><StateBadge kind="confidence" value="low" /><p v-if="item.source_reference" class="mono break-anywhere">{{ item.source_reference }}</p></article>
+        </div>
+      </div>
+    </USlideover>
+
+    <UModal :model-value="confirmAction !== null" @update:model-value="confirmAction = null">
+      <div v-if="confirmAction" class="panel modal-panel modal-small">
+        <span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span>
+        <h2>{{ confirmAction.type === 'delete' ? 'Delete custom product?' : 'Remove subscription?' }}</h2>
+        <p>{{ confirmAction.type === 'delete' ? `${confirmAction.product.name} and its private matching data, updates, and decision history will be removed. Imported packages become unmatched.` : `${confirmAction.product.name} will no longer receive new queue entries or notifications. Existing decisions are not deleted.` }}</p>
+        <div class="inline modal-actions"><UButton type="button" :color="confirmAction.type === 'delete' ? 'red' : 'primary'" :loading="confirmLoading" @click="runConfirmedAction">{{ confirmAction.type === 'delete' ? 'Delete product' : 'Remove subscription' }}</UButton><UButton type="button" color="gray" variant="ghost" @click="confirmAction = null">Cancel</UButton></div>
+      </div>
+    </UModal>
+  </div>
+</template>

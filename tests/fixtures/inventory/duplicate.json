@@ -1,0 +1,14 @@
+{
+  "schema_version": "update-radar-inventory/v1",
+  "report_id": "7d3f0f62-62f5-4f3b-8f56-fixture0001",
+  "generated_at": "2026-01-02T03:04:05Z",
+  "hostname": "web-01",
+  "os": "Debian 12",
+  "architecture": "amd64",
+  "script_version": "1.0.0",
+  "packages": [
+    {"name": "openssl", "version": "3.0.13-1", "manager": "dpkg"},
+    {"name": "postgresql-15", "version": "15.10-1", "manager": "dpkg"},
+    {"name": "unknown-package", "version": "1.4.2", "manager": "snap"}
+  ]
+}

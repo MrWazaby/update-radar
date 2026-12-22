@@ -1,0 +1,88 @@
+<script setup lang="ts">
+const route = useRoute()
+const auth = useAuth()
+const mobileOpen = ref(false)
+
+const navigation = [
+  { label: 'Triage queue', to: '/', icon: 'radar', exact: true },
+  { label: 'All updates', to: '/updates', icon: 'queue', exact: false },
+  { label: 'Products', to: '/products', icon: 'products', exact: false },
+  { label: 'Host snapshots', to: '/hosts', icon: 'host', exact: false },
+  { label: 'Notifications', to: '/settings/notifications', icon: 'bell', exact: false },
+  { label: 'Integrations', to: '/settings/integrations', icon: 'integrations', exact: false }
+]
+
+function active(item: { to: string; exact: boolean }) {
+  return item.exact ? route.path === item.to : route.path.startsWith(item.to)
+}
+
+watch(() => route.fullPath, () => { mobileOpen.value = false })
+</script>
+
+<template>
+  <div>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="app-header">
+      <div class="app-header-group">
+        <button type="button" class="icon-button mobile-only" aria-label="Open navigation" :aria-expanded="mobileOpen" @click="mobileOpen = true">
+          <AppIcon name="menu" :size="19" />
+        </button>
+        <NuxtLink to="/" class="brand" aria-label="Update Radar dashboard">
+          <span class="brand-mark"><AppIcon name="radar" :size="22" /></span>
+          <span>
+            <span class="brand-name">Update Radar</span>
+            <span class="brand-sub">Maintenance console</span>
+          </span>
+        </NuxtLink>
+      </div>
+      <div class="app-header-group">
+        <span class="brand-sub desktop-only">UTC storage · manual snapshots</span>
+        <ThemeToggle />
+        <span class="brand-sub desktop-only break-anywhere">{{ auth.user.value?.email }}</span>
+        <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" @click="auth.logout">
+          <AppIcon name="logout" :size="18" />
+        </button>
+      </div>
+    </header>
+    <div class="app-body">
+      <aside class="app-sidebar">
+        <nav class="nav-list" aria-label="Primary navigation">
+          <NuxtLink v-for="item in navigation" :key="item.to" :to="item.to" class="nav-link" :aria-current="active(item) ? 'page' : undefined" :title="item.label">
+            <AppIcon :name="item.icon" :size="18" />
+            <span class="nav-label">{{ item.label }}</span>
+          </NuxtLink>
+        </nav>
+        <div class="nav-footer">
+          <strong>Manual snapshots only</strong>
+          No host agents, live telemetry, or automatic remediation.
+        </div>
+      </aside>
+      <main id="main-content" class="app-main" tabindex="-1">
+        <slot />
+      </main>
+    </div>
+    <USlideover v-model="mobileOpen" side="left" :ui="{ width: 'max-w-xs' }">
+      <div class="panel" style="min-height: 100%; border: 0; border-radius: 0; background: var(--sidebar); color: var(--sidebar-ink)">
+        <div class="spread" style="margin-bottom: 24px">
+          <span class="brand">
+            <span class="brand-mark"><AppIcon name="radar" :size="21" /></span>
+            <span class="brand-name">Update Radar</span>
+          </span>
+          <button type="button" class="icon-button" aria-label="Close navigation" @click="mobileOpen = false">
+            <AppIcon name="x" :size="18" />
+          </button>
+        </div>
+        <nav class="nav-list" aria-label="Mobile navigation">
+          <NuxtLink v-for="item in navigation" :key="item.to" :to="item.to" class="nav-link" :aria-current="active(item) ? 'page' : undefined">
+            <AppIcon :name="item.icon" :size="18" />
+            <span>{{ item.label }}</span>
+          </NuxtLink>
+        </nav>
+        <div class="nav-footer">
+          <strong>Manual snapshots only</strong>
+          No host agents, live telemetry, or automatic remediation.
+        </div>
+      </div>
+    </USlideover>
+  </div>
+</template>

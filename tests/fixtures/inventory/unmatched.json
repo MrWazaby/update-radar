@@ -1,0 +1,12 @@
+{
+  "schema_version": "update-radar-inventory/v1",
+  "report_id": "unmatched-fixture-0001",
+  "generated_at": "2026-01-02T03:04:05Z",
+  "hostname": "unknown-host",
+  "os": "Fedora 41",
+  "architecture": "x86_64",
+  "script_version": "1.0.0",
+  "packages": [
+    {"name": "package-not-in-catalog", "version": "1.0.0", "manager": "rpm"}
+  ]
+}

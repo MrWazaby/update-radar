@@ -1,0 +1,482 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+)
+
+type testEnvironment struct {
+	server *Server
+	http   *httptest.Server
+}
+
+type testResponse struct {
+	Status int
+	Header http.Header
+	Body   []byte
+}
+
+type testAuth struct {
+	Token  string
+	UserID string
+}
+
+func newTestEnvironment(t *testing.T, configure func(*Config)) *testEnvironment {
+	t.Helper()
+	config := Config{
+		DataDir: t.TempDir(), EncryptionKey: base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")),
+		DisableScheduler: true, NVDRequestDelay: time.Millisecond, AllowPrivateNotificationTargets: true,
+		MistralModel: "test-model",
+	}
+	if configure != nil {
+		configure(&config)
+	}
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: config.DataDir})
+	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><html><body>Update Radar test SPA</body></html>")}}
+	server, err := NewWithApp(app, config, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := server.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(handler)
+	environment := &testEnvironment{server: server, http: httpServer}
+	t.Cleanup(func() {
+		httpServer.Close()
+		server.Close()
+	})
+	return environment
+}
+
+func (e *testEnvironment) request(t *testing.T, method, path, token, contentType string, body []byte) testResponse {
+	t.Helper()
+	request, err := http.NewRequest(method, e.http.URL+path, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	request.Header.Set("X-Update-Radar", "1")
+	response, err := e.http.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	content, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testResponse{Status: response.StatusCode, Header: response.Header, Body: content}
+}
+
+func (e *testEnvironment) jsonRequest(t *testing.T, method, path, token string, body any) testResponse {
+	t.Helper()
+	content, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.request(t, method, path, token, "application/json", content)
+}
+
+func (e *testEnvironment) multipartRequest(t *testing.T, path, token string, fields map[string]string, filename string, content []byte) testResponse {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for name, value := range fields {
+		if err := writer.WriteField(name, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	part, err := writer.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return e.request(t, http.MethodPost, path, token, writer.FormDataContentType(), body.Bytes())
+}
+
+func (e *testEnvironment) registerAndLogin(t *testing.T, email string) testAuth {
+	t.Helper()
+	password := "correct-horse-123"
+	response := e.jsonRequest(t, http.MethodPost, "/api/v1/auth/register", "", map[string]any{"email": email, "password": password, "passwordConfirm": password, "name": "Test User"})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("register status %d: %s", response.Status, response.Body)
+	}
+	response = e.jsonRequest(t, http.MethodPost, "/api/collections/users/auth-with-password", "", map[string]any{"identity": email, "password": password})
+	if response.Status != http.StatusOK {
+		t.Fatalf("login status %d: %s", response.Status, response.Body)
+	}
+	var payload struct {
+		Token  string `json:"token"`
+		Record struct {
+			ID string `json:"id"`
+		} `json:"record"`
+	}
+	decodeResponse(t, response, &payload)
+	return testAuth{Token: payload.Token, UserID: payload.Record.ID}
+}
+
+func decodeResponse(t *testing.T, response testResponse, target any) {
+	t.Helper()
+	if err := json.Unmarshal(response.Body, target); err != nil {
+		t.Fatalf("decode response %d: %v: %s", response.Status, err, response.Body)
+	}
+}
+
+func TestEndToEndWithMockedServices(t *testing.T) {
+	var ntfyCalls atomic.Int32
+	var gotifyCalls atomic.Int32
+	github := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("ETag", "mock-etag")
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `[{"id":123,"tag_name":"3.0.16-1","name":"OpenSSL 3.0.16","body":"Security fixes","html_url":"https://example.com/release","published_at":"2026-01-02T00:00:00Z","prerelease":false,"draft":false}]`)
+	}))
+	defer github.Close()
+	nvd := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2026-0001","published":"2026-01-01T00:00:00Z","lastModified":"2026-01-02T00:00:00Z","descriptions":[{"lang":"en","value":"Mock OpenSSL vulnerability"}],"metrics":{"cvssMetricV31":[{"cvssData":{"version":"3.1","vectorString":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H","baseScore":9.8,"baseSeverity":"CRITICAL"}}]},"references":[{"url":"https://example.com/cve"}],"configurations":[{"nodes":[{"operator":"OR","cpeMatch":[{"vulnerable":true,"criteria":"cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*","versionEndExcluding":"3.0.16-1"}]}]}]}}]}`)
+	}))
+	defer nvd.Close()
+	debian := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.Header().Set("Last-Modified", "Fri, 02 Jan 2026 03:04:05 GMT")
+		fmt.Fprint(writer, `{"openssl":{"CVE-2026-0001":{"description":"Mock OpenSSL vulnerability","releases":{"bookworm":{"status":"resolved","urgency":"high","fixed_version":"3.0.16-1","repositories":{"bookworm":"3.0.13-1","bookworm-security":"3.0.16-1"}}}},"DSA-1234-1":{"description":"Mock DSA","releases":{"bookworm":{"status":"resolved","urgency":"high","fixed_version":"3.0.16-1","repositories":{"bookworm-security":"3.0.16-1"}}}}}}`)
+	}))
+	defer debian.Close()
+	mistral := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		content, _ := io.ReadAll(request.Body)
+		if strings.Contains(string(content), "web-01") {
+			t.Error("private hostname leaked into Mistral request")
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"choices":[{"message":{"content":"{\"urgency\":\"high\",\"confidence\":\"medium\",\"rationale\":\"Mock evidence describes a security fix.\",\"recommended_action\":\"Review the advisory before maintenance.\",\"evidence_refs\":[\"CVE-2026-0001\"]}"}}]}`)
+	}))
+	defer mistral.Close()
+	ntfy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		ntfyCalls.Add(1)
+		if request.Header.Get("Authorization") != "Bearer ntfy-secret" {
+			t.Error("Ntfy token missing")
+		}
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer ntfy.Close()
+	gotify := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		gotifyCalls.Add(1)
+		if request.Header.Get("X-Gotify-Key") != "gotify-secret" {
+			t.Error("Gotify token missing")
+		}
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer gotify.Close()
+
+	environment := newTestEnvironment(t, func(config *Config) {
+		config.GitHubBaseURL = github.URL
+		config.NVDBaseURL = nvd.URL
+		config.DebianBaseURL = debian.URL
+		config.MistralBaseURL = mistral.URL
+		config.MistralAPIKey = "mistral-test-key"
+	})
+	owner := environment.registerAndLogin(t, "owner@example.com")
+	other := environment.registerAndLogin(t, "other@example.com")
+
+	response := environment.jsonRequest(t, http.MethodGet, "/api/v1/products", owner.Token, nil)
+	if response.Status != http.StatusOK {
+		t.Fatalf("products status %d: %s", response.Status, response.Body)
+	}
+	var catalog struct {
+		Products []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"products"`
+	}
+	decodeResponse(t, response, &catalog)
+	if len(catalog.Products) != 8 {
+		t.Fatalf("expected 8 catalog products, got %d", len(catalog.Products))
+	}
+	productID := ""
+	for _, product := range catalog.Products {
+		if product.Name == "OpenSSL" {
+			productID = product.ID
+		}
+	}
+	if productID == "" {
+		t.Fatal("OpenSSL catalog product missing")
+	}
+	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+productID+"/subscription", owner.Token, map[string]any{"enabled": true, "mistral_analysis": true, "release_notifications": true, "security_notifications": true})
+	if response.Status != http.StatusOK {
+		t.Fatalf("subscribe status %d: %s", response.Status, response.Body)
+	}
+
+	for _, channel := range []struct {
+		Type      string
+		ServerURL string
+		Secret    string
+	}{{"ntfy", ntfy.URL, "ntfy-secret"}, {"gotify", gotify.URL, "gotify-secret"}} {
+		response = environment.jsonRequest(t, http.MethodPost, "/api/v1/notifications/channels", owner.Token, map[string]any{
+			"name": channel.Type, "type": channel.Type, "server_url": channel.ServerURL, "destination": "updates",
+			"secret": channel.Secret, "enabled": true, "event_policies": map[string]bool{"release": true, "security": true, "digest": true},
+		})
+		if response.Status != http.StatusCreated {
+			t.Fatalf("create %s channel status %d: %s", channel.Type, response.Status, response.Body)
+		}
+		if strings.Contains(string(response.Body), channel.Secret) || strings.Contains(string(response.Body), "secret_ciphertext") || strings.Contains(string(response.Body), "secret_ref") {
+			t.Fatalf("channel response leaked secret material: %s", response.Body)
+		}
+	}
+
+	fixture, err := os.ReadFile("../../tests/fixtures/inventory/valid.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response = environment.multipartRequest(t, "/api/v1/imports/preview", owner.Token, nil, "valid.json", fixture)
+	if response.Status != http.StatusOK {
+		t.Fatalf("preview status %d: %s", response.Status, response.Body)
+	}
+	var preview struct {
+		ContentHash  string `json:"content_hash"`
+		PreviewToken string `json:"preview_token"`
+		Duplicate    bool   `json:"duplicate"`
+		Matches      []struct {
+			ProductID  string `json:"product_id"`
+			Confidence string `json:"confidence"`
+		} `json:"matches"`
+	}
+	decodeResponse(t, response, &preview)
+	if preview.ContentHash == "" || preview.Duplicate {
+		t.Fatalf("unexpected preview: %#v", preview)
+	}
+	hosts, err := environment.server.App.FindRecordsByFilter("hosts", "", "", 0, 0)
+	if err != nil || len(hosts) != 0 {
+		t.Fatalf("preview wrote hosts: %d, %v", len(hosts), err)
+	}
+	response = environment.multipartRequest(t, "/api/v1/imports/confirm", owner.Token, map[string]string{
+		"confirmed": "true", "preview_hash": preview.ContentHash, "preview_token": preview.PreviewToken, "target": "new", "product_ids": fmt.Sprintf(`["%s"]`, productID), "display_name": "web-01",
+	}, "valid.json", fixture)
+	if response.Status != http.StatusCreated {
+		t.Fatalf("confirm status %d: %s", response.Status, response.Body)
+	}
+	var imported struct {
+		Host struct {
+			ID string `json:"id"`
+		} `json:"host"`
+	}
+	decodeResponse(t, response, &imported)
+
+	response = environment.multipartRequest(t, "/api/v1/imports/preview", owner.Token, nil, "valid.json", fixture)
+	decodeResponse(t, response, &preview)
+	if !preview.Duplicate {
+		t.Fatal("exact reimport was not deduplicated")
+	}
+	response = environment.multipartRequest(t, "/api/v1/imports/confirm", owner.Token, map[string]string{
+		"confirmed": "true", "preview_hash": preview.ContentHash, "preview_token": preview.PreviewToken, "target": "new", "product_ids": "[]",
+	}, "valid.json", fixture)
+	if response.Status != http.StatusConflict {
+		t.Fatalf("duplicate confirm status %d: %s", response.Status, response.Body)
+	}
+
+	if err := environment.server.ingestGitHub(context.Background(), productID); err != nil {
+		t.Fatal(err)
+	}
+	if err := environment.server.ingestNVD(context.Background(), productID); err != nil {
+		t.Fatal(err)
+	}
+	if err := environment.server.ingestDebian(context.Background(), productID); err != nil {
+		t.Fatal(err)
+	}
+
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	if response.Status != http.StatusOK {
+		t.Fatalf("queue status %d: %s", response.Status, response.Body)
+	}
+	var queue struct {
+		Updates []struct {
+			ID       string `json:"id"`
+			Kind     string `json:"kind"`
+			Status   string `json:"status"`
+			Severity string `json:"severity"`
+			Evidence []struct {
+				Source string `json:"source"`
+			} `json:"evidence"`
+			Inventory []struct {
+				Affected bool   `json:"affected"`
+				Status   string `json:"applicability_status"`
+			} `json:"inventory"`
+		} `json:"updates"`
+	}
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 2 {
+		t.Fatalf("expected one release and one merged security update, got %d: %s", len(queue.Updates), response.Body)
+	}
+	securityID := ""
+	for _, update := range queue.Updates {
+		if update.Kind == "security" {
+			securityID = update.ID
+			if update.Severity != "critical" || len(update.Evidence) < 3 {
+				t.Fatalf("security evidence was not merged: %#v", update)
+			}
+			if len(update.Inventory) == 0 || !update.Inventory[0].Affected || update.Inventory[0].Status != "affected" {
+				t.Fatalf("imported package was not affected: %#v", update.Inventory)
+			}
+		}
+	}
+	if securityID == "" {
+		t.Fatal("security update missing")
+	}
+
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/updates/"+securityID, owner.Token, nil)
+	if response.Status != http.StatusOK {
+		t.Fatalf("detail status %d: %s", response.Status, response.Body)
+	}
+	var detail struct {
+		Debian          []any `json:"debian"`
+		Vulnerabilities []any `json:"vulnerabilities"`
+	}
+	decodeResponse(t, response, &detail)
+	if len(detail.Debian) != 2 || len(detail.Vulnerabilities) != 2 {
+		t.Fatalf("detail evidence missing: %s", response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodPatch, "/api/v1/updates/"+securityID+"/state", owner.Token, map[string]any{"status": "in_progress", "note": "Investigating"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("decision status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPatch, "/api/v1/updates/"+securityID+"/state", owner.Token, map[string]any{"status": "wont_do", "note": ""})
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("Won't do without note status %d: %s", response.Status, response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/"+securityID+"/analysis", owner.Token, map[string]any{})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("analysis status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/"+securityID+"/analysis", owner.Token, map[string]any{})
+	if response.Status != http.StatusOK {
+		t.Fatalf("cached analysis status %d: %s", response.Status, response.Body)
+	}
+	var cached struct {
+		Cached bool `json:"cached"`
+	}
+	decodeResponse(t, response, &cached)
+	if !cached.Cached {
+		t.Fatal("analysis was not cached by input hash")
+	}
+
+	response = environment.jsonRequest(t, http.MethodPatch, "/api/v1/updates/"+securityID+"/state", owner.Token, map[string]any{"status": "wont_do", "note": "Accepted after review"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("Won't do status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPatch, "/api/v1/updates/"+securityID+"/state", owner.Token, map[string]any{"status": "to_check", "note": "Reopened"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("reverse decision status %d: %s", response.Status, response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/notifications", owner.Token, nil)
+	if response.Status != http.StatusOK || strings.Contains(string(response.Body), "ntfy-secret") || strings.Contains(string(response.Body), "gotify-secret") {
+		t.Fatalf("notification list status or redaction failure: %d %s", response.Status, response.Body)
+	}
+	if ntfyCalls.Load() < 2 || gotifyCalls.Load() < 2 {
+		t.Fatalf("mock notifications were not sent: ntfy %d gotify %d", ntfyCalls.Load(), gotifyCalls.Load())
+	}
+	for _, channelType := range []string{"ntfy", "gotify"} {
+		var channels struct {
+			Channels []struct {
+				ID   string `json:"id"`
+				Type string `json:"type"`
+			} `json:"channels"`
+		}
+		decodeResponse(t, response, &channels)
+		for _, channel := range channels.Channels {
+			if channel.Type != channelType {
+				continue
+			}
+			testResponse := environment.jsonRequest(t, http.MethodPost, "/api/v1/notifications/channels/"+channel.ID+"/test", owner.Token, map[string]any{})
+			if testResponse.Status != http.StatusOK || !strings.Contains(string(testResponse.Body), "delivered") {
+				t.Fatalf("channel test failed: %d %s", testResponse.Status, testResponse.Body)
+			}
+		}
+	}
+
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", other.Token, nil)
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 0 {
+		t.Fatalf("cross-user queue leaked updates: %s", response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/updates/"+securityID, other.Token, nil)
+	if response.Status != http.StatusNotFound {
+		t.Fatalf("cross-user detail status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPatch, "/api/v1/updates/"+securityID+"/state", other.Token, map[string]any{"status": "done", "note": "unauthorized"})
+	if response.Status != http.StatusNotFound {
+		t.Fatalf("cross-user decision status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/hosts", other.Token, nil)
+	if response.Status != http.StatusOK || !strings.Contains(string(response.Body), `"hosts":[]`) {
+		t.Fatalf("cross-user hosts leaked: %d %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodGet, "/api/collections/hosts/records", other.Token, nil)
+	if response.Status != http.StatusOK || !strings.Contains(string(response.Body), `"items":[]`) {
+		t.Fatalf("PocketBase owner rule failed: %d %s", response.Status, response.Body)
+	}
+
+	beforeImports, err := environment.server.App.FindRecordsByFilter("inventory_imports", "user = {:user}", "", 0, 0, dbx.Params{"user": owner.UserID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	malformed, _ := os.ReadFile("../../tests/fixtures/inventory/malformed.json")
+	response = environment.multipartRequest(t, "/api/v1/imports/preview", owner.Token, nil, "malformed.json", malformed)
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("malformed import status %d: %s", response.Status, response.Body)
+	}
+	oversized := append(fixture, make([]byte, 2<<20)...)
+	response = environment.multipartRequest(t, "/api/v1/imports/preview", owner.Token, nil, "oversized.json", oversized)
+	if response.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized import status %d: %s", response.Status, response.Body)
+	}
+	afterImports, err := environment.server.App.FindRecordsByFilter("inventory_imports", "user = {:user}", "", 0, 0, dbx.Params{"user": owner.UserID})
+	if err != nil || len(afterImports) != len(beforeImports) {
+		t.Fatalf("invalid imports caused writes: before %d after %d, %v", len(beforeImports), len(afterImports), err)
+	}
+
+	response = environment.request(t, http.MethodGet, "/api/v1/scripts/update-radar-inventory.sh", "", "", nil)
+	if response.Status != http.StatusUnauthorized {
+		t.Fatalf("script download without auth status %d", response.Status)
+	}
+	response = environment.request(t, http.MethodGet, "/api/v1/scripts/update-radar-inventory.sh", owner.Token, "", nil)
+	if response.Status != http.StatusOK || !strings.Contains(string(response.Body), "set -euo pipefail") {
+		t.Fatalf("script download status %d: %s", response.Status, response.Body)
+	}
+	response = environment.request(t, http.MethodGet, "/updates/example", "", "", nil)
+	if response.Status != http.StatusOK || !strings.Contains(string(response.Body), "Update Radar test SPA") {
+		t.Fatalf("SPA fallback status %d: %s", response.Status, response.Body)
+	}
+	if response.Header.Get("Content-Security-Policy") == "" || response.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("security headers missing: %#v", response.Header)
+	}
+}
