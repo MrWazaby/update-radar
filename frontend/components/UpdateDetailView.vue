@@ -71,7 +71,7 @@ async function runAnalysis() {
   try {
     const result = await apiFetch<{ assessment: Assessment; cached: boolean }>(`/api/v1/updates/${props.updateId}/analysis`, { method: 'POST', body: {} })
     if (detail.value) detail.value.assessment = result.assessment
-    toast.add({ title: result.cached ? 'Cached assessment loaded' : 'Mistral assessment complete', description: 'Advisory only. No severity or workflow state changed.', color: 'green' })
+    toast.add({ title: result.cached ? 'Cached analysis loaded' : 'Mistral analysis complete', description: 'Mistral analysis only. No severity or workflow state changed.', color: 'green' })
   } catch (cause) {
     analysisError.value = cause instanceof ApiError ? cause.message : 'Mistral analysis is unavailable. Deterministic evidence is still available.'
   } finally {
@@ -179,7 +179,7 @@ watch(() => props.updateId, load, { immediate: true })
             <section v-if="detail.update.inventory.length" class="evidence-block">
               <div class="evidence-head">
                 <span class="evidence-icon"><AppIcon name="host" :size="18" /></span>
-                <div><h3>Imported inventory applicability</h3><p>Manual snapshots / report and import times / no live host status</p></div>
+                <div><h3>Imported inventory applicability</h3><p>Manual server snapshots / report and import times / no live host status</p></div>
               </div>
               <div class="evidence-body stack">
                 <div v-for="impact in detail.update.inventory" :key="`${impact.host_id}-${impact.installed_version}`" class="impact-record">
@@ -193,7 +193,7 @@ watch(() => props.updateId, load, { immediate: true })
             <section class="evidence-block ai-block">
               <div class="evidence-head">
                 <span class="evidence-icon"><AppIcon name="code" :size="18" /></span>
-                <div><h3>Mistral assessment</h3><p>Advisory output / separate from deterministic severity and workflow status</p></div>
+                <div><h3>Mistral analysis</h3><p>Analysis output / separate from deterministic severity and workflow status</p></div>
               </div>
               <div class="evidence-body">
                 <template v-if="detail.assessment">
@@ -207,12 +207,12 @@ watch(() => props.updateId, load, { immediate: true })
                   <p class="mono">{{ detail.assessment.model }} / {{ detail.assessment.prompt_version }} / {{ formatDate(detail.assessment.timestamp) }}</p>
                 </template>
                 <template v-else>
-                  <p><strong>No assessment is stored for this update.</strong></p>
+                  <p><strong>No analysis is stored for this update.</strong></p>
                   <p>Analysis requires the server-wide Mistral key and this subscription’s opt-in. Only minimal product, version, release, and security evidence is sent.</p>
                   <UButton type="button" color="purple" variant="soft" :loading="analysisLoading" @click="runAnalysis">Run Mistral analysis</UButton>
                 </template>
                 <div v-if="analysisError" class="notice notice-warning" role="alert"><AppIcon name="alert" :size="16" /><p>{{ analysisError }}</p></div>
-                <p class="advisory-note">Advisory only. This output cannot change severity, applicability, or workflow status.</p>
+                <p class="advisory-note">Mistral analysis only. This output cannot change severity, applicability, or workflow status.</p>
               </div>
             </section>
           </div>

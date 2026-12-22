@@ -99,6 +99,38 @@ func (s *Server) handleScript(e *core.RequestEvent) error {
 	return e.Blob(http.StatusOK, "text/x-shellscript; charset=utf-8", inventory.Script)
 }
 
+func (s *Server) handleMeta(e *core.RequestEvent) error {
+	return e.JSON(http.StatusOK, map[string]any{
+		"version":    s.Config.Version,
+		"repository": s.Config.RepositoryURL,
+	})
+}
+
+func (s *Server) handlePasswordChange(e *core.RequestEvent) error {
+	var body struct {
+		CurrentPassword string `json:"current_password"`
+		Password        string `json:"password"`
+		PasswordConfirm string `json:"password_confirm"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError("Enter a valid password change request.", nil)
+	}
+	if len(body.Password) < 12 || len(body.Password) > 128 {
+		return e.BadRequestError("Password must contain 12 to 128 characters.", nil)
+	}
+	if body.Password != body.PasswordConfirm {
+		return e.BadRequestError("Password confirmation does not match.", nil)
+	}
+	if !e.Auth.ValidatePassword(body.CurrentPassword) {
+		return e.BadRequestError("The current password is incorrect.", nil)
+	}
+	e.Auth.SetPassword(body.Password)
+	if err := s.App.Save(e.Auth); err != nil {
+		return s.internalError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleIntegrations(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{
 		"github_token_configured":      s.Config.GitHubToken != "",

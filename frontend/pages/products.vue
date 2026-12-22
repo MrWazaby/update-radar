@@ -23,6 +23,38 @@ const reviewError = ref('')
 const confirmAction = ref<{ type: 'unsubscribe' | 'delete'; product: Product } | null>(null)
 const confirmLoading = ref(false)
 
+interface GitHubCandidate {
+  owner: string
+  name: string
+  full_name: string
+  description: string
+  homepage: string
+  url: string
+}
+interface DebianCandidate {
+  name: string
+  version: string
+  suites: string[]
+  url: string
+}
+interface DiscoverSource<T> {
+  results: T[]
+  error?: string
+}
+interface DiscoverResponse {
+  github: DiscoverSource<GitHubCandidate>
+  debian: DiscoverSource<DebianCandidate>
+  total: number
+}
+const discoverQuery = ref('')
+const discoverGithub = ref<GitHubCandidate[]>([])
+const discoverDebian = ref<DebianCandidate[]>([])
+const discoverGithubError = ref('')
+const discoverDebianError = ref('')
+const discoverLoading = ref(false)
+const discoverError = ref('')
+const discoverSearched = ref(false)
+
 interface ProductForm {
   name: string
   vendor: string
@@ -116,7 +148,7 @@ async function updatePolicy(item: Product, field: 'include_prereleases' | 'relea
   try {
     const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, [field]: value } })
     replaceProduct(result.product)
-    toast.add({ title: 'Subscription policy saved', description: field === 'mistral_analysis' ? 'Mistral analysis is advisory only and never changes workflow state.' : `${item.name} notification policy updated.`, color: 'green' })
+    toast.add({ title: 'Subscription policy saved', description: field === 'mistral_analysis' ? 'Mistral analysis never changes workflow state.' : `${item.name} notification policy updated.`, color: 'green' })
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The subscription policy could not be saved.'
     await load()
@@ -150,6 +182,60 @@ function openCreate() {
 function openEdit(item: Product) {
   editingId.value = item.id
   form.value = { name: item.name, vendor: item.vendor, description: item.description, homepage: item.homepage, repository_owner: item.repository_owner, repository_name: item.repository_name, package_names: item.package_names.join(', '), debian_source_package: item.debian_source_package, cpe: item.cpe, purl: item.purl, ecosystem: item.ecosystem, cve_ids: item.cve_ids.join(', ') }
+  formError.value = ''
+  customOpen.value = true
+}
+
+async function searchDiscover() {
+  const query = discoverQuery.value.trim()
+  if (!query) {
+    discoverError.value = 'Enter a package or repository name to search.'
+    return
+  }
+  discoverLoading.value = true
+  discoverError.value = ''
+  discoverGithubError.value = ''
+  discoverDebianError.value = ''
+  discoverSearched.value = true
+  try {
+    const result = await apiFetch<DiscoverResponse>(`/api/v1/products/discover?q=${encodeURIComponent(query)}`)
+    discoverGithub.value = result.github?.results || []
+    discoverDebian.value = result.debian?.results || []
+    discoverGithubError.value = result.github?.error || ''
+    discoverDebianError.value = result.debian?.error || ''
+  } catch (cause) {
+    discoverGithub.value = []
+    discoverDebian.value = []
+    discoverError.value = cause instanceof ApiError ? cause.message : 'Live product search is unavailable right now.'
+  } finally {
+    discoverLoading.value = false
+  }
+}
+
+function addGitHubCandidate(candidate: GitHubCandidate) {
+  editingId.value = ''
+  form.value = {
+    ...blankForm(),
+    name: candidate.name,
+    description: candidate.description,
+    homepage: candidate.homepage || candidate.url,
+    repository_owner: candidate.owner,
+    repository_name: candidate.name
+  }
+  formError.value = ''
+  customOpen.value = true
+}
+
+function addDebianCandidate(candidate: DebianCandidate) {
+  editingId.value = ''
+  form.value = {
+    ...blankForm(),
+    name: candidate.name,
+    homepage: candidate.url,
+    package_names: candidate.name,
+    debian_source_package: candidate.name,
+    ecosystem: 'debian'
+  }
   formError.value = ''
   customOpen.value = true
 }
@@ -228,6 +314,42 @@ onMounted(load)
       <div class="field filter-search"><label for="product-search">Search catalog</label><input id="product-search" v-model="q" type="search" placeholder="Name, vendor, package, repository…"></div>
       <div class="tabs" role="tablist" aria-label="Catalog filters"><button v-for="value in ['all', 'subscribed', 'custom', 'review']" :key="value" type="button" role="tab" class="tab" :class="{ active: filter === value }" :aria-selected="filter === value" @click="setFilter(value)">{{ value === 'all' ? 'All' : value === 'subscribed' ? 'Subscribed' : value === 'custom' ? 'Custom' : 'Needs review' }}</button></div>
     </div>
+    <section class="panel" aria-labelledby="discover-title">
+      <div class="section-heading"><span class="section-icon"><AppIcon name="search" :size="20" /></span><div><h2 id="discover-title">Discover products</h2><p>Search live GitHub repositories and Debian source packages, then add one as a tracked product.</p></div></div>
+      <form class="inline" @submit.prevent="searchDiscover">
+        <div class="field filter-search" style="margin:0;flex:1 1 280px"><label for="discover-search" class="sr-only">Search GitHub and Debian packages</label><input id="discover-search" v-model="discoverQuery" type="search" placeholder="Search GitHub repos and Debian packages, e.g. caddy or openssl…"></div>
+        <UButton type="submit" :loading="discoverLoading" :disabled="!discoverQuery.trim()">Search</UButton>
+      </form>
+      <p v-if="discoverError" class="field-error" role="alert" style="margin-top:12px">{{ discoverError }}</p>
+      <div v-if="discoverLoading" class="field-hint" style="margin-top:12px">Searching GitHub and Debian…</div>
+      <template v-else-if="discoverSearched">
+        <p v-if="!discoverGithub.length && !discoverDebian.length && !discoverGithubError && !discoverDebianError && !discoverError" class="field-hint" style="margin-top:12px">No packages or repositories matched. Try a different name or keyword.</p>
+        <div v-if="discoverGithubError" class="notice notice-warning" style="margin-top:12px"><AppIcon name="alert" :size="16" /><p>GitHub: {{ discoverGithubError }}</p></div>
+        <div v-if="discoverDebianError" class="notice notice-warning" style="margin-top:12px"><AppIcon name="alert" :size="16" /><p>Debian: {{ discoverDebianError }}</p></div>
+        <div v-if="discoverGithub.length" style="margin-top:12px">
+          <h3 style="font-size:13px;margin-bottom:6px">GitHub repositories</h3>
+          <ul class="review-list">
+            <li v-for="candidate in discoverGithub" :key="candidate.full_name" class="review-item">
+              <div class="spread">
+                <div><h3 class="mono">{{ candidate.full_name }}</h3><p>{{ candidate.description || 'No description supplied.' }}</p></div>
+                <UButton type="button" size="sm" @click="addGitHubCandidate(candidate)">Add product</UButton>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <div v-if="discoverDebian.length" style="margin-top:12px">
+          <h3 style="font-size:13px;margin-bottom:6px">Debian source packages</h3>
+          <ul class="review-list">
+            <li v-for="candidate in discoverDebian" :key="candidate.name" class="review-item">
+              <div class="spread">
+                <div><h3 class="mono">{{ candidate.name }}</h3><p><span v-if="candidate.version" class="mono">{{ candidate.version }}</span><span v-if="candidate.suites?.length"> · {{ candidate.suites.join(', ') }}</span><span v-if="!candidate.version && !candidate.suites?.length">Debian source package</span></p></div>
+                <UButton type="button" size="sm" @click="addDebianCandidate(candidate)">Add product</UButton>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </template>
+    </section>
     <LoadingRows v-if="loading" :rows="5" label="Loading product catalog" />
     <EmptyState v-else-if="!filteredProducts.length" title="No products match" description="Clear the search or filter, or add a custom product for software missing from the catalog." icon="products"><UButton type="button" @click="openCreate">Add custom product</UButton></EmptyState>
     <div v-else class="product-list">
@@ -261,7 +383,7 @@ onMounted(load)
             <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="updatingId === item.id" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>
-            <label class="check-row"><input type="checkbox" :checked="item.subscription.mistral_analysis" :disabled="updatingId === item.id" @change="updatePolicy(item, 'mistral_analysis', $event)"><span>Mistral analysis<small>Minimal evidence; advisory only.</small></span></label>
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.mistral_analysis" :disabled="updatingId === item.id" @change="updatePolicy(item, 'mistral_analysis', $event)"><span>Mistral analysis<small>Minimal evidence; never changes workflow state.</small></span></label>
           </div>
         </details>
       </article>

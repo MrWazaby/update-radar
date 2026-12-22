@@ -38,7 +38,7 @@ func (c *RetryClient) Do(request *http.Request) (*http.Response, error) {
 		if err != nil {
 			continue
 		}
-		if response.StatusCode != http.StatusTooManyRequests && response.StatusCode < 500 {
+		if !retryableStatus(response.StatusCode) {
 			return response, nil
 		}
 		delay := retryDelay(response)
@@ -65,6 +65,13 @@ func (c *RetryClient) sleep(ctx context.Context, delay time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+func retryableStatus(status int) bool {
+	if status == http.StatusTooManyRequests || status == http.StatusForbidden {
+		return true
+	}
+	return status >= 500
 }
 
 func retryDelay(response *http.Response) time.Duration {

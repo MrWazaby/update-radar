@@ -27,10 +27,14 @@ async function checkNow() {
   checking.value = true
   checkMessage.value = ''
   try {
-    const result = await apiFetch<{ results: Array<{ status: string; message: string }> }>('/api/v1/checks', { method: 'POST', body: {} })
+    const result = await apiFetch<{ results: Array<{ status: string; message: string; sources?: Array<{ name: string; status: string }> }> }>('/api/v1/checks', { method: 'POST', body: {} })
     const failed = result.results.filter(item => item.status === 'failed').length
-    checkMessage.value = `${result.results.length} checks finished; ${failed} failed. Last known good data is retained after source errors.`
-    toast.add({ title: failed ? 'Checks finished with errors' : 'Checks complete', description: checkMessage.value, color: failed ? 'yellow' : 'green' })
+    const sourceErrors = result.results.reduce((total, item) => total + (item.sources || []).filter(source => source.status === 'failed').length, 0)
+    const parts = [`${result.results.length} checks finished; ${failed} failed.`]
+    if (sourceErrors > 0) parts.push(`${sourceErrors} source error${sourceErrors === 1 ? '' : 's'}.`)
+    parts.push('Last known good data is retained after source errors.')
+    checkMessage.value = parts.join(' ')
+    toast.add({ title: failed || sourceErrors ? 'Checks finished with errors' : 'Checks complete', description: checkMessage.value, color: failed || sourceErrors ? 'yellow' : 'green' })
     await load()
   } catch (cause) {
     checkMessage.value = cause instanceof ApiError ? cause.message : 'Manual checks could not be started.'
@@ -72,9 +76,9 @@ onMounted(load)
           <p class="field-hint">Schema drift fails visibly without discarding last known good data. Repository versions are not fixed versions; fixed version “0” means no recorded fix.</p>
         </article>
         <article class="integration-row integration-ai">
-          <div class="section-heading"><span class="section-icon"><AppIcon name="code" :size="20" /></span><div><h2>Mistral assessment</h2><p>Backend only / per-subscription opt-in / structured output validation / input-hash cache</p></div><span class="badge" :class="data.mistral_configured ? 'badge-ai' : 'badge-not_configured'">{{ data.mistral_configured ? 'Configured' : 'Analysis unavailable' }}</span></div>
+          <div class="section-heading"><span class="section-icon"><AppIcon name="code" :size="20" /></span><div><h2>Mistral analysis</h2><p>Backend only / per-subscription opt-in / structured output validation / input-hash cache</p></div><span class="badge" :class="data.mistral_configured ? 'badge-ai' : 'badge-not_configured'">{{ data.mistral_configured ? 'Configured' : 'Analysis unavailable' }}</span></div>
           <dl class="host-facts"><div class="host-fact"><dt>Server API key</dt><dd>{{ data.mistral_configured ? 'Configured (hidden)' : 'Not configured' }}</dd></div><div class="host-fact"><dt>Model</dt><dd class="mono">{{ data.mistral_model }}</dd></div><div class="host-fact"><dt>Environment</dt><dd class="mono">MISTRAL_API_KEY</dd></div><div class="host-fact"><dt>Default policy</dt><dd>Opt-out per subscription</dd></div></dl>
-          <p class="field-hint">Advisory urgency is separate from deterministic severity. Model output cannot change applicability or workflow status. If unavailable, deterministic evidence remains visible.</p>
+          <p class="field-hint">Mistral analysis is separate from deterministic severity. Model output cannot change applicability or workflow status. If unavailable, deterministic evidence remains visible.</p>
           <NuxtLink to="/products" class="text-link">Manage subscription analysis opt-in</NuxtLink>
         </article>
       </section>

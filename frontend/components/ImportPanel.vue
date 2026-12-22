@@ -115,10 +115,10 @@ async function confirmImport() {
   try {
     await apiFetch('/api/v1/imports/confirm', { method: 'POST', body })
     const count = selectedProductIds.value.length
-    resultMessage.value = `Manual snapshot imported. ${count} selected high-confidence product${count === 1 ? '' : 's'} subscribed; no host connection was made.`
+    resultMessage.value = `Manual server snapshot imported. ${count} selected high-confidence product${count === 1 ? '' : 's'} subscribed; no host connection was made.`
     markImported()
     emit('confirmed')
-    toast.add({ title: 'Inventory imported', description: 'The manual snapshot and your selected subscriptions were saved.', color: 'green' })
+    toast.add({ title: 'Inventory imported', description: 'The manual server snapshot and your selected subscriptions were saved.', color: 'green' })
     if (fileInput.value) fileInput.value.value = ''
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The import could not be confirmed. No partial changes were kept.'
@@ -201,7 +201,7 @@ function reset() {
       </fieldset>
       <fieldset class="snapshot-choices" :disabled="preview.duplicate">
         <legend>Snapshot destination</legend>
-        <label class="radio-row" :class="{ selected: target === 'new' }"><input v-model="target" type="radio" value="new"><span>Create a new manual snapshot<small>Keep all existing snapshots unchanged</small></span></label>
+        <label class="radio-row" :class="{ selected: target === 'new' }"><input v-model="target" type="radio" value="new"><span>Create a new manual server snapshot<small>Keep all existing snapshots unchanged</small></span></label>
         <label class="radio-row" :class="{ selected: target === 'replace' }"><input v-model="target" type="radio" value="replace" :disabled="!preview.hosts.length"><span>Replace an existing snapshot<small>Only snapshots owned by your account are listed</small></span></label>
         <div v-if="target === 'replace'" class="field nested-field">
           <label for="replace-host">Owned snapshot</label>

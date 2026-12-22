@@ -29,6 +29,8 @@ type Config struct {
 	ListenAddress                   string
 	Port                            int
 	ExternalURL                     string
+	Version                         string
+	RepositoryURL                   string
 	TLSCert                         string
 	TLSKey                          string
 	TrustedProxies                  []string
@@ -38,6 +40,7 @@ type Config struct {
 	NVDApiKey                       string
 	NVDBaseURL                      string
 	DebianBaseURL                   string
+	DebianSearchBaseURL             string
 	MistralAPIKey                   string
 	MistralModel                    string
 	MistralBaseURL                  string
@@ -102,7 +105,7 @@ func NewWithApp(app core.App, config Config, webFS fs.FS) (*Server, error) {
 		Limiter: NewRateLimiter(),
 		GitHub:  &sources.GitHubClient{BaseURL: config.GitHubBaseURL, Token: config.GitHubToken},
 		NVD:     &sources.NVDClient{BaseURL: config.NVDBaseURL, APIKey: config.NVDApiKey, PageDelay: config.NVDRequestDelay},
-		Debian:  &sources.DebianClient{BaseURL: config.DebianBaseURL},
+		Debian:  &sources.DebianClient{BaseURL: config.DebianBaseURL, SearchBaseURL: config.DebianSearchBaseURL},
 		Mistral: &analysis.MistralClient{APIKey: config.MistralAPIKey, Model: config.MistralModel, BaseURL: config.MistralBaseURL},
 	}
 	if err := server.parseTrustedProxies(config.TrustedProxies); err != nil {
@@ -120,6 +123,15 @@ func NewWithApp(app core.App, config Config, webFS fs.FS) (*Server, error) {
 func setDefaults(config *Config) {
 	if config.ListenAddress == "" {
 		config.ListenAddress = "127.0.0.1"
+	}
+	if config.Version == "" {
+		config.Version = "dev"
+	}
+	if config.RepositoryURL == "" {
+		config.RepositoryURL = "https://github.com/MrWazaby/update-radar"
+	}
+	if config.DebianSearchBaseURL == "" {
+		config.DebianSearchBaseURL = "https://sources.debian.org/api/search/"
 	}
 	if config.Port == 0 {
 		config.Port = 8090
@@ -224,7 +236,9 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 	r.POST("/api/v1/auth/register", s.handleRegister)
 	r.POST("/api/v1/auth/session", s.requireUser(s.handleSession))
 	r.POST("/api/v1/auth/logout", s.requireUser(s.handleLogout))
-	r.GET("/api/v1/scripts/update-radar-inventory.sh", s.requireUser(s.handleScript))
+	r.POST("/api/v1/auth/password", s.requireUser(s.handlePasswordChange))
+	r.GET("/api/v1/meta", s.handleMeta)
+	r.GET("/api/v1/scripts/update-radar-inventory.sh", s.handleScript)
 	r.GET("/api/v1/integrations", s.requireUser(s.handleIntegrations))
 	r.GET("/api/v1/scheduler", s.requireUser(s.handleSchedulerStatus))
 	r.POST("/api/v1/scheduler", s.requireSuperuser(s.handleSchedulerControl))
@@ -234,6 +248,7 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 	r.PATCH("/api/v1/updates/{id}/state", s.requireUser(s.handleUpdateState))
 	r.POST("/api/v1/updates/{id}/analysis", s.requireUser(s.handleAnalyze))
 	r.GET("/api/v1/products", s.requireUser(s.handleProducts))
+	r.GET("/api/v1/products/discover", s.requireUser(s.handleDiscoverProducts))
 	r.GET("/api/v1/products/{id}/review", s.requireUser(s.handleProductReview))
 	r.POST("/api/v1/products", s.requireUser(s.handleCreateProduct))
 	r.PATCH("/api/v1/products/{id}", s.requireUser(s.handleUpdateProduct))

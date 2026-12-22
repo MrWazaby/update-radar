@@ -10,7 +10,10 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 
+	"github.com/MrWazaby/update-radar/internal/notify"
+	"github.com/MrWazaby/update-radar/internal/sources"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -64,6 +67,55 @@ func (s *Server) handleProducts(e *core.RequestEvent) error {
 		result = append(result, item)
 	}
 	return e.JSON(http.StatusOK, map[string]any{"products": result, "total": len(result)})
+}
+
+func (s *Server) handleDiscoverProducts(e *core.RequestEvent) error {
+	query := strings.TrimSpace(e.Request.URL.Query().Get("q"))
+	if query == "" {
+		return e.BadRequestError("Enter a search query.", nil)
+	}
+	if len(query) > 200 {
+		return e.BadRequestError("Search query must not exceed 200 characters.", nil)
+	}
+	var githubResults []sources.RepositoryCandidate
+	var debianResults []sources.DebianPackageCandidate
+	var githubErr, debianErr error
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		githubResults, githubErr = s.GitHub.SearchRepositories(e.Request.Context(), query, 8)
+	}()
+	go func() {
+		defer wg.Done()
+		debianResults, debianErr = s.Debian.SearchPackages(e.Request.Context(), query, 8)
+	}()
+	wg.Wait()
+	if githubErr != nil && debianErr != nil {
+		return e.JSON(http.StatusBadGateway, map[string]any{
+			"code":    http.StatusBadGateway,
+			"message": "Live product search is unavailable right now. Try again shortly.",
+			"data":    map[string]any{},
+		})
+	}
+	if githubResults == nil {
+		githubResults = []sources.RepositoryCandidate{}
+	}
+	if debianResults == nil {
+		debianResults = []sources.DebianPackageCandidate{}
+	}
+	return e.JSON(http.StatusOK, map[string]any{
+		"github": map[string]any{"results": githubResults, "error": discoverErrorString(githubErr)},
+		"debian": map[string]any{"results": debianResults, "error": discoverErrorString(debianErr)},
+		"total":  len(githubResults) + len(debianResults),
+	})
+}
+
+func discoverErrorString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return notify.SafeError(err.Error())
 }
 
 func productDTO(record *core.Record, subscription *core.Record) map[string]any {

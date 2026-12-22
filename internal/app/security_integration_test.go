@@ -192,7 +192,7 @@ func TestCookieCSRFAndRateLimits(t *testing.T) {
 	if response.Status != http.StatusOK {
 		t.Fatalf("cookie write with CSRF header status %d: %s", response.Status, response.Body)
 	}
-	response = cookieRequest(t, environment, http.MethodGet, "/api/v1/scripts/update-radar-inventory.sh", auth.Token, false, nil)
+	response = cookieRequest(t, environment, http.MethodGet, "/api/v1/queue", auth.Token, false, nil)
 	if response.Status != http.StatusUnauthorized {
 		t.Fatalf("revoked cookie status %d, want 401", response.Status)
 	}

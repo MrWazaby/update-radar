@@ -145,6 +145,7 @@ p { text-wrap: pretty; }
 }
 .app-header-group { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.brand-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.25; }
 .brand-mark {
   width: 38px;
   height: 38px;
@@ -155,8 +156,8 @@ p { text-wrap: pretty; }
   background: var(--primary);
   color: var(--on-primary);
 }
-.brand-name { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
-.brand-sub { color: var(--muted); font-size: 12px; }
+.brand-name { display: block; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.brand-sub { display: block; color: var(--muted); font-size: 12px; }
 .app-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 64px); }
 .app-sidebar {
   position: sticky;
@@ -189,6 +190,10 @@ p { text-wrap: pretty; }
 .nav-link[aria-current="page"] { border-color: #2C3A36; background: #183A35; color: #99F6E4; }
 .nav-footer { margin-top: auto; padding: 16px 12px 4px; color: #A7B5AF; font-size: 12px; line-height: 1.55; }
 .nav-footer strong { display: block; margin-bottom: 4px; color: #ECF3F0; font-weight: 600; }
+.nav-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #2C3A36; font-size: 11px; }
+.nav-meta .mono { color: #ECF3F0; }
+.nav-meta a { display: inline-flex; align-items: center; gap: 4px; color: #99F6E4; text-decoration: none; font-weight: 600; }
+.nav-meta a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .app-main { width: 100%; max-width: 1600px; min-width: 0; margin: 0 auto; padding: 32px; }
 .mobile-only { display: none !important; }
 

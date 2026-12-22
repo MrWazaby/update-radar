@@ -41,6 +41,90 @@ type GitHubResult struct {
 	Reset       time.Time
 }
 
+type RepositoryCandidate struct {
+	Owner       string `json:"owner"`
+	Name        string `json:"name"`
+	FullName    string `json:"full_name"`
+	Description string `json:"description"`
+	Homepage    string `json:"homepage"`
+	URL         string `json:"url"`
+}
+
+func (c *GitHubClient) SearchRepositories(ctx context.Context, query string, limit int) ([]RepositoryCandidate, error) {
+	if strings.TrimSpace(query) == "" {
+		return nil, errors.New("a search query is required")
+	}
+	if limit <= 0 || limit > 30 {
+		limit = 10
+	}
+	baseURL := c.BaseURL
+	if baseURL == "" {
+		baseURL = "https://api.github.com"
+	}
+	endpoint := fmt.Sprintf("%s/search/repositories?q=%s&per_page=%d", strings.TrimRight(baseURL, "/"), url.QueryEscape(query), limit)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("User-Agent", "Update-Radar/1.0")
+	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if c.Token != "" {
+		request.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	response, err := c.http().Do(request)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		response.Body.Close()
+		return nil, fmt.Errorf("GitHub returned HTTP %d", response.StatusCode)
+	}
+	var payload struct {
+		Items []struct {
+			Name        string `json:"name"`
+			FullName    string `json:"full_name"`
+			Description string `json:"description"`
+			Homepage    string `json:"homepage"`
+			HTMLURL     string `json:"html_url"`
+			Owner       struct {
+				Login string `json:"login"`
+			} `json:"owner"`
+		} `json:"items"`
+	}
+	decodeErr := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&payload)
+	response.Body.Close()
+	if decodeErr != nil {
+		return nil, errors.New("GitHub returned an invalid search response")
+	}
+	candidates := make([]RepositoryCandidate, 0, len(payload.Items))
+	for _, item := range payload.Items {
+		owner := item.Owner.Login
+		if owner == "" && item.FullName != "" {
+			parts := strings.SplitN(item.FullName, "/", 2)
+			if len(parts) == 2 {
+				owner = parts[0]
+			}
+		}
+		if owner == "" || item.Name == "" {
+			continue
+		}
+		if !repositoryPart.MatchString(owner) || !repositoryPart.MatchString(item.Name) {
+			continue
+		}
+		candidates = append(candidates, RepositoryCandidate{
+			Owner:       owner,
+			Name:        item.Name,
+			FullName:    item.FullName,
+			Description: truncateRunes(strings.TrimSpace(item.Description), 500),
+			Homepage:    truncateRunes(strings.TrimSpace(item.Homepage), 2000),
+			URL:         item.HTMLURL,
+		})
+	}
+	return candidates, nil
+}
+
 type GitHubClient struct {
 	BaseURL string
 	Token   string
@@ -48,6 +132,20 @@ type GitHubClient struct {
 }
 
 var repositoryPart = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+const maxReleaseNotesLength = 100000
+const maxReleaseTitleLength = 500
+
+func truncateRunes(value string, limit int) string {
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
 
 func (c *GitHubClient) FetchReleases(ctx context.Context, productID, owner, repository, etag string) (*GitHubResult, error) {
 	if !repositoryPart.MatchString(owner) || !repositoryPart.MatchString(repository) {
@@ -158,6 +256,7 @@ func parseGitHubRelease(productID string, raw json.RawMessage) (*Release, error)
 	if title == "" {
 		title = item.TagName
 	}
+	title = truncateRunes(title, maxReleaseTitleLength)
 	hash := sha256.Sum256(raw)
 	return &Release{
 		ProductID:   productID,
@@ -166,7 +265,7 @@ func parseGitHubRelease(productID string, raw json.RawMessage) (*Release, error)
 		Tag:         item.TagName,
 		Normalized:  version.NormalizeTag(item.TagName),
 		Title:       title,
-		Notes:       item.Body,
+		Notes:       truncateRunes(item.Body, maxReleaseNotesLength),
 		PublishedAt: published.UTC(),
 		Prerelease:  item.Prerelease,
 		Draft:       item.Draft,
