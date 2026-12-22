@@ -89,6 +89,21 @@ Artifacts:
 - `dist/update-radar-linux-arm64`
 - `dist/SHA256SUMS`
 
+### Container images
+
+Every tag also publishes a multi-architecture image (`linux/amd64` and `linux/arm64`) to the GitHub Container Registry, built from the root `Dockerfile` by the tagged-release workflow:
+
+```bash
+docker run --rm -p 8090:8090 \
+  -e APP_ENCRYPTION_KEY=<32-byte-key> \
+  -e UPDATE_RADAR_LISTEN_ADDRESS=0.0.0.0 \
+  -e UPDATE_RADAR_EXTERNAL_URL=http://127.0.0.1:8090 \
+  -v update-radar-data:/data \
+  ghcr.io/mrwazaby/update-radar:latest
+```
+
+The image runs as an unprivileged user and stores all state in `/data/pb_data`. See [docs/dokploy.md](docs/dokploy.md) for a full Dokploy deployment guide.
+
 ## Configuration
 
 Flags override the corresponding environment defaults. Durations use Go syntax such as `30m`, `6h`, or `500ms`.
