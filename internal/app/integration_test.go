@@ -207,32 +207,25 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 	owner := environment.registerAndLogin(t, "owner@example.com")
 	other := environment.registerAndLogin(t, "other@example.com")
 
-	response := environment.jsonRequest(t, http.MethodGet, "/api/v1/products", owner.Token, nil)
-	if response.Status != http.StatusOK {
-		t.Fatalf("products status %d: %s", response.Status, response.Body)
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
+		"name":                  "OpenSSL",
+		"repository_owner":      "openssl",
+		"repository_name":       "openssl",
+		"package_names":         []string{"openssl", "libssl3", "libssl3t64"},
+		"debian_source_package": "openssl",
+		"cpe":                   "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+		"ecosystem":             "debian",
+	})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("create product status %d: %s", response.Status, response.Body)
 	}
-	var catalog struct {
-		Products []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"products"`
+	var createdProduct struct {
+		ID string `json:"id"`
 	}
-	decodeResponse(t, response, &catalog)
-	if len(catalog.Products) != 8 {
-		t.Fatalf("expected 8 catalog products, got %d", len(catalog.Products))
-	}
-	productID := ""
-	for _, product := range catalog.Products {
-		if product.Name == "OpenSSL" {
-			productID = product.ID
-		}
-	}
+	decodeResponse(t, response, &createdProduct)
+	productID := createdProduct.ID
 	if productID == "" {
-		t.Fatal("OpenSSL catalog product missing")
-	}
-	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+productID+"/subscription", owner.Token, map[string]any{"enabled": true, "mistral_analysis": true, "release_notifications": true, "security_notifications": true})
-	if response.Status != http.StatusOK {
-		t.Fatalf("subscribe status %d: %s", response.Status, response.Body)
+		t.Fatal("created product missing an ID")
 	}
 
 	for _, channel := range []struct {
@@ -491,6 +484,10 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 			return
 		}
 		writer.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(request.URL.Path, "/releases/latest") {
+			fmt.Fprint(writer, `{"tag_name":"2.7.6","published_at":"2026-01-02T00:00:00Z"}`)
+			return
+		}
 		fmt.Fprint(writer, `{"total_count":1,"items":[{"name":"caddy","full_name":"caddyserver/caddy","description":"Web server","homepage":"https://caddyserver.com","html_url":"https://github.com/caddyserver/caddy","owner":{"login":"caddyserver"}}]}`)
 	}))
 	defer github.Close()
@@ -500,7 +497,7 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 			return
 		}
 		writer.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(writer, `{"versions":[{"package":"caddy","version":"2.7.6-1","suites":["bookworm"]}]}`)
+		fmt.Fprint(writer, `{"package":"caddy","versions":[{"version":"2.7.6-1","suites":["bookworm"]},{"version":"2.7.5-1","suites":["bookworm"]}]}`)
 	}))
 	defer debian.Close()
 
@@ -515,13 +512,16 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 	type discoverPayload struct {
 		GitHub struct {
 			Results []struct {
-				FullName string `json:"full_name"`
+				FullName      string `json:"full_name"`
+				LatestVersion string `json:"latest_version"`
+				ReleaseDate   string `json:"release_date"`
 			} `json:"results"`
 			Error string `json:"error"`
 		} `json:"github"`
 		Debian struct {
 			Results []struct {
-				Name string `json:"name"`
+				Name    string `json:"name"`
+				Version string `json:"version"`
 			} `json:"results"`
 			Error string `json:"error"`
 		} `json:"debian"`
@@ -539,7 +539,10 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 	if len(payload.GitHub.Results) != 1 || payload.GitHub.Results[0].FullName != "caddyserver/caddy" || payload.GitHub.Error != "" {
 		t.Fatalf("unexpected github results: %s", response.Body)
 	}
-	if len(payload.Debian.Results) != 1 || payload.Debian.Results[0].Name != "caddy" || payload.Debian.Error != "" {
+	if payload.GitHub.Results[0].LatestVersion != "2.7.6" || payload.GitHub.Results[0].ReleaseDate == "" {
+		t.Fatalf("expected latest release version and date: %s", response.Body)
+	}
+	if len(payload.Debian.Results) != 1 || payload.Debian.Results[0].Name != "caddy" || payload.Debian.Results[0].Version != "2.7.6-1" || payload.Debian.Error != "" {
 		t.Fatalf("unexpected debian results: %s", response.Body)
 	}
 	if payload.Total != 2 {

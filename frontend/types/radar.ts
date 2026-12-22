@@ -15,7 +15,6 @@ export interface Subscription {
   include_prereleases: boolean
   release_notifications: boolean
   security_notifications: boolean
-  mistral_analysis: boolean
   created: string
   updated: string
 }

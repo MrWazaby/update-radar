@@ -49,7 +49,6 @@ onMounted(async () => {
       </div>
       <div class="app-header-group">
         <span class="brand-sub desktop-only">UTC storage · manual server snapshots</span>
-        <ThemeToggle />
         <span class="brand-sub desktop-only break-anywhere">{{ auth.user.value?.email }}</span>
         <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" @click="auth.logout">
           <AppIcon name="logout" :size="18" />

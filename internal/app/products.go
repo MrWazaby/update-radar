@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/MrWazaby/update-radar/internal/notify"
 	"github.com/MrWazaby/update-radar/internal/sources"
@@ -91,6 +92,22 @@ func (s *Server) handleDiscoverProducts(e *core.RequestEvent) error {
 		debianResults, debianErr = s.Debian.SearchPackages(e.Request.Context(), query, 8)
 	}()
 	wg.Wait()
+	if githubErr == nil {
+		var releasesWg sync.WaitGroup
+		for index := range githubResults {
+			releasesWg.Add(1)
+			go func(candidate *sources.RepositoryCandidate) {
+				defer releasesWg.Done()
+				tag, published, err := s.GitHub.FetchLatestRelease(e.Request.Context(), candidate.Owner, candidate.Name)
+				if err != nil || tag == "" {
+					return
+				}
+				candidate.LatestVersion = tag
+				candidate.ReleaseDate = published.Format(time.RFC3339)
+			}(&githubResults[index])
+		}
+		releasesWg.Wait()
+	}
 	if githubErr != nil && debianErr != nil {
 		return e.JSON(http.StatusBadGateway, map[string]any{
 			"code":    http.StatusBadGateway,
@@ -170,7 +187,6 @@ func subscriptionDTO(record *core.Record) any {
 		"include_prereleases":    record.GetBool("include_prereleases"),
 		"release_notifications":  record.GetBool("release_notifications"),
 		"security_notifications": record.GetBool("security_notifications"),
-		"mistral_analysis":       record.GetBool("mistral_analysis"),
 		"created":                formatDate(record, "created"),
 		"updated":                formatDate(record, "updated"),
 	}
@@ -186,7 +202,6 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		IncludePrereleases    *bool `json:"include_prereleases"`
 		ReleaseNotifications  *bool `json:"release_notifications"`
 		SecurityNotifications *bool `json:"security_notifications"`
-		MistralAnalysis       *bool `json:"mistral_analysis"`
 	}
 	if err := e.BindBody(&body); err != nil {
 		return e.BadRequestError("Invalid subscription settings.", nil)
@@ -202,7 +217,6 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 			record.Set("include_prereleases", false)
 			record.Set("release_notifications", true)
 			record.Set("security_notifications", true)
-			record.Set("mistral_analysis", false)
 		} else if err != nil {
 			return err
 		}
@@ -210,7 +224,6 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		setBoolIfProvided(record, "include_prereleases", body.IncludePrereleases)
 		setBoolIfProvided(record, "release_notifications", body.ReleaseNotifications)
 		setBoolIfProvided(record, "security_notifications", body.SecurityNotifications)
-		setBoolIfProvided(record, "mistral_analysis", body.MistralAnalysis)
 		if err := txApp.Save(record); err != nil {
 			return err
 		}

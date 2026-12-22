@@ -142,7 +142,6 @@ func ensureSubscription(app core.App, userID, productID string) (*core.Record, e
 		record.Set("include_prereleases", false)
 		record.Set("release_notifications", true)
 		record.Set("security_notifications", true)
-		record.Set("mistral_analysis", false)
 	} else if err != nil {
 		return nil, err
 	}

@@ -22,8 +22,8 @@ func (s *Server) handleAnalyze(e *core.RequestEvent) error {
 	}
 	product := access.products[update.GetString("product")]
 	subscription, err := subscriptionFor(s.App, e.Auth.Id, product.Id)
-	if err != nil || !subscription.GetBool("enabled") || !subscription.GetBool("mistral_analysis") {
-		return e.ForbiddenError("Enable Mistral analysis for this product subscription before requesting an assessment.", nil)
+	if err != nil || !subscription.GetBool("enabled") {
+		return e.ForbiddenError("Enable the product subscription before requesting an assessment.", nil)
 	}
 	input := s.analysisInput(update, product)
 	inputHash := input.Hash(s.Config.MistralModel)

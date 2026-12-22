@@ -131,7 +131,7 @@ func setDefaults(config *Config) {
 		config.RepositoryURL = "https://github.com/MrWazaby/update-radar"
 	}
 	if config.DebianSearchBaseURL == "" {
-		config.DebianSearchBaseURL = "https://sources.debian.org/api/search/"
+		config.DebianSearchBaseURL = "https://sources.debian.org/api/src/"
 	}
 	if config.Port == 0 {
 		config.Port = 8090

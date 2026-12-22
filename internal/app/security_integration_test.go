@@ -223,16 +223,15 @@ func TestCookieCSRFAndRateLimits(t *testing.T) {
 func TestMistralUnavailablePreservesDeterministicState(t *testing.T) {
 	environment := newTestEnvironment(t, nil)
 	auth := environment.registerAndLogin(t, "analysis@example.com")
-	product, err := environment.server.App.FindFirstRecordByFilter("products", "slug = 'openssl'")
-	if err != nil {
+	product := core.NewRecord(mustCollection(environment.server.App, "products"))
+	product.Set("name", "Analysis Test Product")
+	product.Set("slug", "analysis-test-product")
+	product.Set("enabled", true)
+	product.Set("ecosystem", "semver")
+	if err := environment.server.App.Save(product); err != nil {
 		t.Fatal(err)
 	}
-	subscription, err := ensureSubscription(environment.server.App, auth.UserID, product.Id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	subscription.Set("mistral_analysis", true)
-	if err := environment.server.App.Save(subscription); err != nil {
+	if _, err := ensureSubscription(environment.server.App, auth.UserID, product.Id); err != nil {
 		t.Fatal(err)
 	}
 	update := core.NewRecord(mustCollection(environment.server.App, "updates"))
@@ -281,6 +280,15 @@ func TestDebianSchemaDriftRetainsLastKnownGood(t *testing.T) {
 	}))
 	defer debian.Close()
 	environment := newTestEnvironment(t, func(config *Config) { config.DebianBaseURL = debian.URL })
+	product := core.NewRecord(mustCollection(environment.server.App, "products"))
+	product.Set("name", "OpenSSL")
+	product.Set("slug", "openssl-drift-test")
+	product.Set("enabled", true)
+	product.Set("ecosystem", "debian")
+	product.Set("debian_source_package", "openssl")
+	if err := environment.server.App.Save(product); err != nil {
+		t.Fatal(err)
+	}
 	if err := environment.server.ingestDebian(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
