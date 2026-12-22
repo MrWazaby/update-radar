@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      version:
+        description: Version string to stamp into the release binaries
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -37,6 +43,8 @@ jobs:
           sudo apt-get install --yes shellcheck
 
       - name: Run frontend checks, Go tests, and dual-architecture builds
+        env:
+          VERSION: ${{ inputs.version || 'dev' }}
         run: bash scripts/build.sh
 
       - name: Run ShellCheck and shell syntax checks
