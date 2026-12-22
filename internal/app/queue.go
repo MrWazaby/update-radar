@@ -29,12 +29,13 @@ type userAccess struct {
 	products       map[string]*core.Record
 	productIDs     map[string]bool
 	subscribed     map[string]bool
+	baselines      map[string]string
 	hosts          []*core.Record
 	hostsByProduct map[string][]HostImpact
 }
 
 func loadUserAccess(app core.App, userID string) (*userAccess, error) {
-	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, hostsByProduct: map[string][]HostImpact{}}
+	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, baselines: map[string]string{}, hostsByProduct: map[string][]HostImpact{}}
 	products, err := app.FindRecordsByFilter("products", "enabled = true && (owner = '' || owner = {:user})", "", 500, 0, dbx.Params{"user": userID})
 	if err != nil {
 		return nil, err
@@ -51,6 +52,7 @@ func loadUserAccess(app core.App, userID string) (*userAccess, error) {
 		if access.products[productID] != nil {
 			access.productIDs[productID] = true
 			access.subscribed[productID] = true
+			access.baselines[productID] = subscription.GetString("baseline_version")
 		}
 	}
 	access.hosts, err = app.FindRecordsByFilter("hosts", "user = {:user}", "-last_import", 500, 0, dbx.Params{"user": userID})
@@ -110,8 +112,12 @@ func (s *Server) handleQueue(e *core.RequestEvent) error {
 	query := e.Request.URL.Query()
 	result := make([]map[string]any, 0, len(byID))
 	for _, record := range byID {
+		product := access.products[record.GetString("product")]
+		if record.GetString("kind") == "release" && product != nil && !baselineAllows(access.baselines[record.GetString("product")], record.GetString("target_version"), product.GetString("ecosystem")) {
+			continue
+		}
 		state := stateByUpdate[record.Id]
-		item := updateSummaryDTO(record, access.products[record.GetString("product")], state, access.hostsByProduct[record.GetString("product")])
+		item := updateSummaryDTO(record, product, state, access.hostsByProduct[record.GetString("product")])
 		if !matchesQueueFilter(item, query) {
 			continue
 		}
@@ -123,7 +129,7 @@ func (s *Server) handleQueue(e *core.RequestEvent) error {
 	if len(result) > 200 {
 		result = result[:200]
 	}
-	return e.JSON(http.StatusOK, map[string]any{"updates": result, "total": len(result), "sources": s.sourceHealth()})
+	return e.JSON(http.StatusOK, map[string]any{"updates": result, "total": len(result), "sources": s.sourceHealth(), "products": len(access.productIDs)})
 }
 
 func matchesQueueFilter(item map[string]any, query map[string][]string) bool {
@@ -363,43 +369,9 @@ func (s *Server) handleUpdateState(e *core.RequestEvent) error {
 	}
 	var state *core.Record
 	err = s.App.RunInTransaction(func(txApp core.App) error {
-		current, err := txApp.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": e.Auth.Id, "update": record.Id})
-		if errors.Is(err, sql.ErrNoRows) {
-			current = core.NewRecord(mustCollection(txApp, "update_states"))
-			current.Set("user", e.Auth.Id)
-			current.Set("update", record.Id)
-			current.Set("status", string(updates.ToCheck))
-		} else if err != nil {
-			return err
-		}
-		previous := current.GetString("status")
-		note := strings.TrimSpace(body.Note)
-		if body.Status == string(updates.WontDo) && note == "" && previous == string(updates.WontDo) {
-			note = current.GetString("note")
-		}
-		note, err = updates.ValidateTransition(previous, body.Status, note)
-		if err != nil {
-			return &decisionError{message: err.Error()}
-		}
-		now := mustDateTime(time.Now().UTC())
-		current.Set("status", body.Status)
-		current.Set("note", note)
-		current.Set("updated_time", now)
-		if err := txApp.Save(current); err != nil {
-			return err
-		}
-		history := core.NewRecord(mustCollection(txApp, "status_history"))
-		history.Set("user", e.Auth.Id)
-		history.Set("update", record.Id)
-		history.Set("previous_status", previous)
-		history.Set("new_status", body.Status)
-		history.Set("note", note)
-		history.Set("timestamp", now)
-		if err := txApp.Save(history); err != nil {
-			return err
-		}
-		state = current
-		return nil
+		var err error
+		state, err = applyUpdateState(txApp, e.Auth.Id, record, body.Status, body.Note)
+		return err
 	})
 	var decision *decisionError
 	if errors.As(err, &decision) {
@@ -409,6 +381,45 @@ func (s *Server) handleUpdateState(e *core.RequestEvent) error {
 		return s.internalError(e, err)
 	}
 	return e.JSON(http.StatusOK, updateSummaryDTO(record, access.products[record.GetString("product")], state, access.hostsByProduct[record.GetString("product")]))
+}
+
+func applyUpdateState(txApp core.App, userID string, record *core.Record, status, note string) (*core.Record, error) {
+	current, err := txApp.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": userID, "update": record.Id})
+	if errors.Is(err, sql.ErrNoRows) {
+		current = core.NewRecord(mustCollection(txApp, "update_states"))
+		current.Set("user", userID)
+		current.Set("update", record.Id)
+		current.Set("status", string(updates.ToCheck))
+	} else if err != nil {
+		return nil, err
+	}
+	previous := current.GetString("status")
+	note = strings.TrimSpace(note)
+	if status == string(updates.WontDo) && note == "" && previous == string(updates.WontDo) {
+		note = current.GetString("note")
+	}
+	note, err = updates.ValidateTransition(previous, status, note)
+	if err != nil {
+		return nil, &decisionError{message: err.Error()}
+	}
+	now := mustDateTime(time.Now().UTC())
+	current.Set("status", status)
+	current.Set("note", note)
+	current.Set("updated_time", now)
+	if err := txApp.Save(current); err != nil {
+		return nil, err
+	}
+	history := core.NewRecord(mustCollection(txApp, "status_history"))
+	history.Set("user", userID)
+	history.Set("update", record.Id)
+	history.Set("previous_status", previous)
+	history.Set("new_status", status)
+	history.Set("note", note)
+	history.Set("timestamp", now)
+	if err := txApp.Save(history); err != nil {
+		return nil, err
+	}
+	return current, nil
 }
 
 type decisionError struct {

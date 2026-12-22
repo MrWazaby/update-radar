@@ -70,7 +70,7 @@ watch(refreshKey, load)
       <NuxtLink to="/updates?inventory=affected" class="summary-item"><strong class="mono">{{ affectedCount }}</strong><span>Affected imports</span></NuxtLink>
       <NuxtLink to="/updates?severity=critical" class="summary-item"><strong class="mono">{{ highCount }}</strong><span>High / critical active</span></NuxtLink>
     </nav>
-    <SourceHealth :sources="data.sources" show-digest />
+    <SourceHealth :sources="data.sources" :products="data.products" show-digest />
     <section aria-labelledby="queue-title">
       <div class="section-heading queue-heading">
         <div><h2 id="queue-title">Needs attention</h2><p>Active decisions, ordered by deterministic severity and latest evidence.</p></div>

@@ -246,6 +246,7 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 	r.GET("/api/v1/queue", s.requireUser(s.handleQueue))
 	r.GET("/api/v1/updates/{id}", s.requireUser(s.handleUpdateDetail))
 	r.PATCH("/api/v1/updates/{id}/state", s.requireUser(s.handleUpdateState))
+	r.POST("/api/v1/updates/bulk-state", s.requireUser(s.handleBulkUpdateState))
 	r.POST("/api/v1/updates/{id}/analysis", s.requireUser(s.handleAnalyze))
 	r.GET("/api/v1/products", s.requireUser(s.handleProducts))
 	r.GET("/api/v1/products/discover", s.requireUser(s.handleDiscoverProducts))

@@ -3,7 +3,7 @@ import type { UpdateStatus, UpdateSummary } from '~/types/radar'
 import { apiFetch, ApiError } from '~/composables/useApi'
 import { sourceLabel, statusLabel, statusOptions } from '~/utils/format'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   updates: UpdateSummary[]
   loading?: boolean
   emptyTitle?: string
@@ -19,8 +19,13 @@ const toast = useToast()
 const updating = ref('')
 const slideoverOpen = ref(false)
 const slideoverUpdate = ref<UpdateSummary | null>(null)
+const selected = ref<string[]>([])
+const bulkStatus = ref<UpdateStatus>('in_progress')
+const bulkNote = ref('')
+const bulkSaving = ref(false)
 
 const columns = [
+  { key: 'select', label: '' },
   { key: 'product', label: 'Product' },
   { key: 'change', label: 'Change' },
   { key: 'evidence', label: 'Evidence' },
@@ -29,6 +34,51 @@ const columns = [
   { key: 'status', label: 'Status' },
   { key: 'actions', label: 'Open' }
 ]
+
+const allSelected = computed(() => props.updates.length > 0 && props.updates.every(update => selected.value.includes(update.id)))
+
+watch(() => props.updates, updates => {
+  const ids = new Set(updates.map(update => update.id))
+  selected.value = selected.value.filter(id => ids.has(id))
+})
+
+function toggleSelect(id: string, event: Event) {
+  const checked = (event.target as HTMLInputElement).checked
+  selected.value = checked ? [...new Set([...selected.value, id])] : selected.value.filter(value => value !== id)
+}
+
+function toggleAll(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked
+  selected.value = checked ? props.updates.map(update => update.id) : []
+}
+
+async function applyBulk() {
+  if (!selected.value.length) return
+  if (bulkStatus.value === 'wont_do' && !bulkNote.value.trim()) {
+    toast.add({ title: 'Note required', description: 'Add a reason before accepting the risk for the selected updates.', color: 'red' })
+    return
+  }
+  bulkSaving.value = true
+  try {
+    const result = await apiFetch<{ updated: number; results: Array<{ id: string; status: string; message?: string }> }>('/api/v1/updates/bulk-state', {
+      method: 'POST',
+      body: { update_ids: selected.value, status: bulkStatus.value, note: bulkNote.value.trim() }
+    })
+    const failed = result.results.filter(item => item.status === 'error').length
+    toast.add({
+      title: failed ? 'Bulk decision partially saved' : 'Bulk decision saved',
+      description: `${result.updated} update${result.updated === 1 ? '' : 's'} set to ${statusLabel(bulkStatus.value)}${failed ? `; ${failed} failed` : ''}.`,
+      color: failed ? 'yellow' : 'green'
+    })
+    selected.value = []
+    bulkNote.value = ''
+    emit('changed')
+  } catch (cause) {
+    toast.add({ title: 'Bulk decision not saved', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'red' })
+  } finally {
+    bulkSaving.value = false
+  }
+}
 
 function openDetail(update: UpdateSummary) {
   slideoverUpdate.value = update
@@ -72,8 +122,28 @@ function evidenceIDs(update: UpdateSummary) {
       <NuxtLink to="/products" class="button button-primary"><AppIcon name="plus" :size="15" />Browse products</NuxtLink>
     </EmptyState>
     <template v-else>
+      <div v-if="selected.length" class="panel bulk-bar" role="region" aria-label="Bulk actions">
+        <div class="spread">
+          <strong class="mono">{{ selected.length }} selected</strong>
+          <button type="button" class="text-button" @click="selected = []">Clear selection</button>
+        </div>
+        <div class="inline bulk-controls">
+          <USelect v-model="bulkStatus" :options="statusOptions" aria-label="Bulk status" />
+          <div class="field bulk-note">
+            <label for="bulk-note" class="sr-only">Bulk decision note</label>
+            <input id="bulk-note" v-model="bulkNote" type="text" maxlength="2000" placeholder="Note (required for Won’t do)">
+          </div>
+          <UButton type="button" :loading="bulkSaving" @click="applyBulk">Apply to selected</UButton>
+        </div>
+      </div>
       <div class="panel desktop-table" style="padding: 0; overflow: hidden">
         <UTable :rows="updates" :columns="columns" :ui="{ wrapper: 'table-wrap', table: 'data-table', th: { base: 'text-left' }, td: { base: 'align-middle' } }">
+          <template #select-header>
+            <input type="checkbox" :checked="allSelected" aria-label="Select all updates" @change="toggleAll">
+          </template>
+          <template #select-data="{ row }">
+            <input type="checkbox" :checked="selected.includes(row.id)" :aria-label="`Select ${row.product.name} ${row.target_version || ''}`" @change="toggleSelect(row.id, $event)">
+          </template>
           <template #product-data="{ row }">
             <NuxtLink :to="`/updates/${row.id}`" class="text-button desktop-only">{{ row.product.name }}</NuxtLink>
             <button type="button" class="text-button mobile-only" @click="openDetail(row)">{{ row.product.name }}</button>
@@ -119,9 +189,12 @@ function evidenceIDs(update: UpdateSummary) {
       <div class="mobile-records">
         <article v-for="update in updates" :key="update.id" class="record-card">
           <div class="record-row">
-            <div>
-              <button type="button" class="text-button" @click="openDetail(update)">{{ update.product.name }}</button>
-              <span class="cell-sub">{{ update.kind }} · {{ evidenceSources(update) }}</span>
+            <div class="inline" style="gap: 10px">
+              <input type="checkbox" :checked="selected.includes(update.id)" :aria-label="`Select ${update.product.name} ${update.target_version || ''}`" @change="toggleSelect(update.id, $event)">
+              <div>
+                <button type="button" class="text-button" @click="openDetail(update)">{{ update.product.name }}</button>
+                <span class="cell-sub">{{ update.kind }} · {{ evidenceSources(update) }}</span>
+              </div>
             </div>
             <StateBadge kind="severity" :value="update.severity" />
           </div>

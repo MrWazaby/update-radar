@@ -573,3 +573,187 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 		t.Fatalf("empty query status %d, want 400", response.Status)
 	}
 }
+
+func TestBaselineVersionFiltersReleaseUpdates(t *testing.T) {
+	github := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `[
+			{"id":1,"tag_name":"v1.0.0","name":"1.0.0","published_at":"2026-01-01T00:00:00Z"},
+			{"id":2,"tag_name":"v1.1.0","name":"1.1.0","published_at":"2026-01-02T00:00:00Z"},
+			{"id":3,"tag_name":"v1.2.0","name":"1.2.0","published_at":"2026-01-03T00:00:00Z"}
+		]`)
+	}))
+	defer github.Close()
+	environment := newTestEnvironment(t, func(config *Config) { config.GitHubBaseURL = github.URL })
+	owner := environment.registerAndLogin(t, "baseline@example.com")
+
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
+		"name": "Headscale", "repository_owner": "headscale", "repository_name": "headscale",
+		"ecosystem": "semver", "baseline_version": "1.1.0",
+	})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("create product status %d: %s", response.Status, response.Body)
+	}
+	var created struct {
+		ID           string `json:"id"`
+		Subscription struct {
+			BaselineVersion string `json:"baseline_version"`
+		} `json:"subscription"`
+	}
+	decodeResponse(t, response, &created)
+	if created.Subscription.BaselineVersion != "1.1.0" {
+		t.Fatalf("expected baseline 1.1.0, got %q", created.Subscription.BaselineVersion)
+	}
+
+	if err := environment.server.ingestGitHub(context.Background(), created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var queue struct {
+		Updates []struct {
+			TargetVersion string `json:"target_version"`
+			Kind          string `json:"kind"`
+		} `json:"updates"`
+	}
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 1 || queue.Updates[0].TargetVersion != "v1.2.0" {
+		t.Fatalf("expected only the v1.2.0 release above the baseline, got %s", response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+created.ID+"/subscription", owner.Token, map[string]any{"baseline_version": ""})
+	if response.Status != http.StatusOK {
+		t.Fatalf("clear baseline status %d: %s", response.Status, response.Body)
+	}
+	queue.Updates = nil
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 3 {
+		t.Fatalf("expected all 3 releases after clearing the baseline, got %s", response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodDelete, "/api/v1/products/"+created.ID+"/subscription", owner.Token, nil)
+	if response.Status != http.StatusOK {
+		t.Fatalf("unsubscribe status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+created.ID+"/subscription", owner.Token, map[string]any{"enabled": true})
+	if response.Status != http.StatusOK {
+		t.Fatalf("re-subscribe status %d: %s", response.Status, response.Body)
+	}
+	var resubscribed struct {
+		Subscription struct {
+			BaselineVersion string `json:"baseline_version"`
+		} `json:"subscription"`
+	}
+	decodeResponse(t, response, &resubscribed)
+	if resubscribed.Subscription.BaselineVersion != "v1.2.0" {
+		t.Fatalf("expected default baseline v1.2.0, got %q", resubscribed.Subscription.BaselineVersion)
+	}
+	queue.Updates = nil
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 0 {
+		t.Fatalf("expected no releases at the latest baseline, got %s", response.Body)
+	}
+}
+
+func TestBulkUpdateState(t *testing.T) {
+	environment := newTestEnvironment(t, nil)
+	owner := environment.registerAndLogin(t, "bulk@example.com")
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{"name": "Bulk Product", "ecosystem": "semver"})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("create product status %d: %s", response.Status, response.Body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	decodeResponse(t, response, &created)
+
+	createUpdate := func(dedupe, target string) string {
+		t.Helper()
+		update := core.NewRecord(mustCollection(environment.server.App, "updates"))
+		update.Set("product", created.ID)
+		update.Set("title", "Release "+target)
+		update.Set("kind", "release")
+		update.Set("severity", "unknown")
+		update.Set("dedupe_key", dedupe)
+		update.Set("target_version", target)
+		update.Set("first_seen", mustDateTime(time.Now().UTC()))
+		update.Set("last_seen", mustDateTime(time.Now().UTC()))
+		update.Set("evidence", []any{})
+		if err := environment.server.App.Save(update); err != nil {
+			t.Fatal(err)
+		}
+		return update.Id
+	}
+	firstID := createUpdate("bulk-1", "1.0.0")
+	secondID := createUpdate("bulk-2", "2.0.0")
+
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-state", owner.Token, map[string]any{
+		"update_ids": []string{firstID, secondID, firstID}, "status": "in_progress",
+	})
+	if response.Status != http.StatusOK {
+		t.Fatalf("bulk status %d: %s", response.Status, response.Body)
+	}
+	var bulk struct {
+		Updated int `json:"updated"`
+		Results []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"results"`
+	}
+	decodeResponse(t, response, &bulk)
+	if bulk.Updated != 2 || len(bulk.Results) != 2 {
+		t.Fatalf("expected 2 deduped updates, got %s", response.Body)
+	}
+
+	var queue struct {
+		Updates []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"updates"`
+	}
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 2 {
+		t.Fatalf("expected 2 updates in queue, got %s", response.Body)
+	}
+	for _, update := range queue.Updates {
+		if update.Status != "in_progress" {
+			t.Fatalf("expected in_progress after bulk decision, got %s", response.Body)
+		}
+	}
+
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-state", owner.Token, map[string]any{"update_ids": []string{firstID}, "status": "bogus"})
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("invalid status %d, want 400: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-state", owner.Token, map[string]any{"update_ids": []string{}, "status": "done"})
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("empty selection status %d, want 400: %s", response.Status, response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-state", owner.Token, map[string]any{"update_ids": []string{"missing"}, "status": "done"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("unknown id status %d: %s", response.Status, response.Body)
+	}
+	bulk = struct {
+		Updated int `json:"updated"`
+		Results []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"results"`
+	}{}
+	decodeResponse(t, response, &bulk)
+	if bulk.Updated != 0 || len(bulk.Results) != 1 || bulk.Results[0].Status != "error" {
+		t.Fatalf("expected a per-item error for an unknown id, got %s", response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-state", owner.Token, map[string]any{"update_ids": []string{firstID}, "status": "wont_do", "note": ""})
+	bulk.Updated = 0
+	bulk.Results = nil
+	decodeResponse(t, response, &bulk)
+	if bulk.Updated != 0 || len(bulk.Results) != 1 || bulk.Results[0].Status != "error" {
+		t.Fatalf("expected a per-item error for Won't do without a note, got %s", response.Body)
+	}
+}

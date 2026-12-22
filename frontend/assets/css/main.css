@@ -224,6 +224,10 @@ p { text-wrap: pretty; }
 .stack { display: grid; gap: 16px; }
 .stack-sm { display: grid; gap: 8px; }
 .inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.bulk-bar { display: grid; gap: 12px; margin-bottom: 16px; border-color: var(--primary); }
+.bulk-controls { align-items: flex-end; }
+.bulk-controls .bulk-note { flex: 1 1 220px; margin: 0; }
+.bulk-controls .bulk-note input { width: 100%; }
 .spread { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
 .button {
@@ -533,6 +537,9 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: 0
 .product-actions { min-width: 132px; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; }
 .policy-details { grid-column: 1 / -1; padding-top: 8px; border-top: 1px solid var(--line); }
 .policy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.policy-baseline { grid-column: 1 / -1; margin-bottom: 4px; }
+.policy-baseline .inline { flex-wrap: nowrap; align-items: center; }
+.policy-baseline input { flex: 1 1 auto; }
 .review-item { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .review-item:last-child { border-bottom: 0; }
 .review-item h3 { margin-bottom: 8px; }
