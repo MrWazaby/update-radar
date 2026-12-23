@@ -32,6 +32,7 @@ type productInput struct {
 	PURL                string   `json:"purl"`
 	Ecosystem           string   `json:"ecosystem"`
 	CVEIDs              []string `json:"cve_ids"`
+	BaselineVersion     string   `json:"baseline_version"`
 }
 
 var (
@@ -187,6 +188,7 @@ func subscriptionDTO(record *core.Record) any {
 		"include_prereleases":    record.GetBool("include_prereleases"),
 		"release_notifications":  record.GetBool("release_notifications"),
 		"security_notifications": record.GetBool("security_notifications"),
+		"baseline_version":       record.GetString("baseline_version"),
 		"created":                formatDate(record, "created"),
 		"updated":                formatDate(record, "updated"),
 	}
@@ -198,10 +200,11 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		return e.NotFoundError("Product not found.", nil)
 	}
 	var body struct {
-		Enabled               *bool `json:"enabled"`
-		IncludePrereleases    *bool `json:"include_prereleases"`
-		ReleaseNotifications  *bool `json:"release_notifications"`
-		SecurityNotifications *bool `json:"security_notifications"`
+		Enabled               *bool   `json:"enabled"`
+		IncludePrereleases    *bool   `json:"include_prereleases"`
+		ReleaseNotifications  *bool   `json:"release_notifications"`
+		SecurityNotifications *bool   `json:"security_notifications"`
+		BaselineVersion       *string `json:"baseline_version"`
 	}
 	if err := e.BindBody(&body); err != nil {
 		return e.BadRequestError("Invalid subscription settings.", nil)
@@ -209,7 +212,8 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 	var subscription *core.Record
 	err = s.App.RunInTransaction(func(txApp core.App) error {
 		record, err := subscriptionFor(txApp, e.Auth.Id, product.Id)
-		if errors.Is(err, sql.ErrNoRows) {
+		isNew := errors.Is(err, sql.ErrNoRows)
+		if isNew {
 			record = core.NewRecord(mustCollection(txApp, "subscriptions"))
 			record.Set("user", e.Auth.Id)
 			record.Set("product", product.Id)
@@ -224,6 +228,11 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		setBoolIfProvided(record, "include_prereleases", body.IncludePrereleases)
 		setBoolIfProvided(record, "release_notifications", body.ReleaseNotifications)
 		setBoolIfProvided(record, "security_notifications", body.SecurityNotifications)
+		if body.BaselineVersion != nil {
+			record.Set("baseline_version", strings.TrimSpace(*body.BaselineVersion))
+		} else if isNew {
+			record.Set("baseline_version", latestReleaseVersion(txApp, product))
+		}
 		if err := txApp.Save(record); err != nil {
 			return err
 		}
@@ -285,7 +294,15 @@ func (s *Server) handleCreateProduct(e *core.RequestEvent) error {
 		}
 		created = record
 		subscription, err = ensureSubscription(txApp, e.Auth.Id, record.Id)
-		return err
+		if err != nil {
+			return err
+		}
+		baseline := strings.TrimSpace(input.BaselineVersion)
+		if baseline == "" {
+			baseline = latestReleaseVersion(txApp, record)
+		}
+		subscription.Set("baseline_version", baseline)
+		return txApp.Save(subscription)
 	})
 	if err != nil {
 		return s.internalError(e, err)
@@ -368,6 +385,9 @@ func validateProductInput(input *productInput) error {
 	}
 	if len(input.Vendor) > 120 || len(input.Description) > 5000 || len(input.DebianSourcePackage) > 255 || len(input.CPE) > 1000 || len(input.PURL) > 1000 {
 		return errors.New("One or more product fields are too long.")
+	}
+	if len(input.BaselineVersion) > 255 {
+		return errors.New("Baseline version must not exceed 255 characters.")
 	}
 	if input.Homepage != "" {
 		parsed, err := url.ParseRequestURI(input.Homepage)

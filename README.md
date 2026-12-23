@@ -156,13 +156,14 @@ All custom routes except registration and login require authentication. Standard
 | `GET /api/v1/queue` | Owner-scoped queue with search and filters |
 | `GET /api/v1/updates/{id}` | Release, CVE, Debian, inventory, assessment, and history evidence |
 | `PATCH /api/v1/updates/{id}/state` | Reversible manual decision; Won’t do requires a note |
+| `POST /api/v1/updates/bulk-state` | Apply one decision to up to 100 selected updates; per-item errors are reported |
 | `POST /api/v1/updates/{id}/analysis` | Opt-in Mistral assessment or unavailable state |
 | `GET /api/v1/products` | Catalog visible to the current user |
 | `POST /api/v1/products` | Create a private custom product and subscribe |
 | `PATCH /api/v1/products/{id}` | Edit an owned custom product |
 | `DELETE /api/v1/products/{id}` | Delete an owned custom product and its dependent data |
 | `GET /api/v1/products/{id}/review` | Low-confidence, unconfirmed CVE matches |
-| `PUT /api/v1/products/{id}/subscription` | Subscribe or update policies |
+| `PUT /api/v1/products/{id}/subscription` | Subscribe or update policies, including the release baseline version |
 | `DELETE /api/v1/products/{id}/subscription` | Unsubscribe without deleting existing decisions |
 | `GET /api/v1/hosts` | Manual snapshots and import history |
 | `POST /api/v1/imports/preview` | Validate and match without writes; returns a 10-minute preview token |
@@ -179,6 +180,7 @@ PocketBase’s `/api/collections/users/auth-with-password` handles password logi
 
 - `migrations/1700000000_initial.go`: owner rules, hidden secret fields, indexes, and collections for products, subscriptions, releases, vulnerabilities, product-vulnerability mappings, updates, Debian findings, update-vulnerability joins, update states, status history, hosts, host packages, inventory imports, notification channels, notification deliveries, AI assessments, and source states. PocketBase supplies the built-in `users` collection.
 - `migrations/1700000002_remove_catalog.go`: removes the formerly seeded default catalog products (OpenSSL, PostgreSQL, Redis, Caddy, curl, Git, NGINX, Node.js) from existing installations; new installations start with an empty catalog and users add their own products.
+- `migrations/1700000003_subscription_baseline.go`: adds the per-subscription `baseline_version` field; release updates at or below a subscription's baseline are hidden from that user's queue, states, backfill, and release notifications.
 
 Internal workflow values are `to_check`, `in_progress`, `done`, and `wont_do`. Every transition is written to `status_history` in the same transaction as the decision.
 
@@ -203,7 +205,7 @@ Copy the JSON file to the browser host and select it under **Import host invento
 - CSP, frame denial, `nosniff`, referrer policy, and HSTS when TLS is enabled are set by the backend.
 - Notification secrets are write-only and encrypted with AES-256-GCM. Credentialed URLs, tokens, response bodies, and sensitive errors are redacted.
 - Notification destinations are resolved and checked both before sending and while dialing. Redirects are restricted. Cloud metadata endpoints remain blocked even when private receivers are explicitly allowed.
-- Mistral calls are backend-only and subscription-opt-in. Minimal evidence, structured-output validation, bounded retries, and input-hash caching are used. Model output cannot alter severity, applicability, or workflow state.
+- Mistral calls are backend-only and triggered manually per update from the triage detail. Minimal evidence, structured-output validation, bounded retries, and input-hash caching are used. Model output cannot alter severity, applicability, or workflow state.
 
 There is no automatic purge job. The effective retention policy is:
 

@@ -15,6 +15,7 @@ export interface Subscription {
   include_prereleases: boolean
   release_notifications: boolean
   security_notifications: boolean
+  baseline_version?: string
   created: string
   updated: string
 }
@@ -179,6 +180,7 @@ export interface QueueResponse {
   updates: UpdateSummary[]
   total: number
   sources: SourceHealth[]
+  products?: number
 }
 
 export interface UpdateDetailResponse {

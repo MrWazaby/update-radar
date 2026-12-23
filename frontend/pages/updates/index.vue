@@ -90,6 +90,6 @@ onMounted(() => {
     <ErrorAlert v-if="error" title="Updates unavailable" :message="error" retry-label="Try again" @retry="load" />
     <div class="spread queue-meta"><p><strong>{{ data.total }}</strong> update{{ data.total === 1 ? '' : 's' }} in this view</p><p class="field-hint">Select a row for complete evidence and reversible decisions.</p></div>
     <UpdateQueue :updates="data.updates" :loading="loading" empty-title="No updates match" empty-description="Clear one or more filters, or subscribe to another catalog product." @changed="load" />
-    <details class="panel source-details"><summary>Source health for this workspace</summary><SourceHealth :sources="data.sources" show-digest /></details>
+    <details class="panel source-details"><summary>Source health for this workspace</summary><SourceHealth :sources="data.sources" :products="data.products" show-digest /></details>
   </div>
 </template>

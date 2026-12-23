@@ -39,6 +39,13 @@ func TestMigrationsCreateSchema(t *testing.T) {
 	if users.CreateRule != nil || users.DeleteRule != nil {
 		t.Fatal("public user creation or deletion is still enabled")
 	}
+	subscriptions, err := app.FindCollectionByNameOrId("subscriptions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if field := subscriptions.Fields.GetByName("baseline_version"); field == nil {
+		t.Error("subscriptions collection is missing the baseline_version field")
+	}
 	channels, err := app.FindCollectionByNameOrId("notification_channels")
 	if err != nil {
 		t.Fatal(err)
