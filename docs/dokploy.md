@@ -71,7 +71,15 @@ In **Environment**, add:
 | `UPDATE_RADAR_TRUSTED_PROXIES` | `172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | Lets the app trust `X-Forwarded-*` headers coming from Traefik on Docker networks |
 | `GITHUB_TOKEN` | *(optional)* | Raises GitHub API rate limits for release polling |
 | `NVD_API_KEY` | *(optional)* | Raises NVD rate limits (also drops the request delay from 6 s to 600 ms) |
-| `MISTRAL_API_KEY` | *(optional)* | Enables the opt-in AI advisory assessment feature |
+| `MISTRAL_API_KEY` | *(optional)* | Enables the opt-in AI advisory assessment feature (default provider) |
+| `OPENAI_API_KEY` | *(optional)* | Lets users pick OpenAI as their AI provider in Settings → Preferences |
+
+AI analysis is opt-in per user. Each user chooses their provider and model in
+**Settings → Preferences**: Mistral (default, uses `MISTRAL_API_KEY`), OpenAI
+(requires `OPENAI_API_KEY`), or a custom OpenAI-compatible endpoint (Ollama,
+LM Studio, LiteLLM, vLLM) with a per-user URL and optional encrypted API key.
+Users can also ask follow-up questions about an update after running an
+analysis; answers use only the evidence shown on the update page.
 
 Do **not** set `UPDATE_RADAR_TLS_CERT` / `UPDATE_RADAR_TLS_KEY` — Traefik
 terminates TLS for you.

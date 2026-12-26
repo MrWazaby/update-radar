@@ -155,7 +155,7 @@ export interface Assessment {
   recommended_action: string
   evidence_refs: string[]
   timestamp: string
-  label: 'Mistral analysis'
+  label: 'AI analysis'
   advisory: true
 }
 
@@ -298,6 +298,7 @@ export interface Integrations {
   nvd_key_configured: boolean
   mistral_configured: boolean
   mistral_model: string
+  openai_configured: boolean
   encryption_configured: boolean
   private_notification_targets: boolean
   external_url: string

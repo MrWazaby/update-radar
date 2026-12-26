@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/MrWazaby/update-radar/internal/analysis"
 	"github.com/MrWazaby/update-radar/internal/notify"
 	"github.com/MrWazaby/update-radar/internal/sources"
 	_ "github.com/MrWazaby/update-radar/migrations"
@@ -44,6 +43,8 @@ type Config struct {
 	MistralAPIKey                   string
 	MistralModel                    string
 	MistralBaseURL                  string
+	OpenAIAPIKey                    string
+	OpenAIBaseURL                   string
 	AllowPrivateNotificationTargets bool
 	DisableScheduler                bool
 	GitHubInterval                  time.Duration
@@ -61,7 +62,6 @@ type Server struct {
 	GitHub    *sources.GitHubClient
 	NVD       *sources.NVDClient
 	Debian    *sources.DebianClient
-	Mistral   *analysis.MistralClient
 	Scheduler *sources.Scheduler
 	Limiter   *RateLimiter
 
@@ -106,7 +106,6 @@ func NewWithApp(app core.App, config Config, webFS fs.FS) (*Server, error) {
 		GitHub:  &sources.GitHubClient{BaseURL: config.GitHubBaseURL, Token: config.GitHubToken},
 		NVD:     &sources.NVDClient{BaseURL: config.NVDBaseURL, APIKey: config.NVDApiKey, PageDelay: config.NVDRequestDelay},
 		Debian:  &sources.DebianClient{BaseURL: config.DebianBaseURL, SearchBaseURL: config.DebianSearchBaseURL},
-		Mistral: &analysis.MistralClient{APIKey: config.MistralAPIKey, Model: config.MistralModel, BaseURL: config.MistralBaseURL},
 	}
 	if err := server.parseTrustedProxies(config.TrustedProxies); err != nil {
 		return nil, err
@@ -240,6 +239,8 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 	r.GET("/api/v1/meta", s.handleMeta)
 	r.GET("/api/v1/scripts/update-radar-inventory.sh", s.handleScript)
 	r.GET("/api/v1/integrations", s.requireUser(s.handleIntegrations))
+	r.GET("/api/v1/preferences", s.requireUser(s.handleGetPreferences))
+	r.PUT("/api/v1/preferences", s.requireUser(s.handleSetPreferences))
 	r.GET("/api/v1/scheduler", s.requireUser(s.handleSchedulerStatus))
 	r.POST("/api/v1/scheduler", s.requireSuperuser(s.handleSchedulerControl))
 	r.POST("/api/v1/checks", s.requireUser(s.handleManualChecks))
@@ -248,6 +249,8 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 	r.PATCH("/api/v1/updates/{id}/state", s.requireUser(s.handleUpdateState))
 	r.POST("/api/v1/updates/bulk-state", s.requireUser(s.handleBulkUpdateState))
 	r.POST("/api/v1/updates/{id}/analysis", s.requireUser(s.handleAnalyze))
+	r.POST("/api/v1/updates/{id}/questions", s.requireUser(s.handleAskQuestion))
+	r.GET("/api/v1/updates/{id}/questions", s.requireUser(s.handleListQuestions))
 	r.GET("/api/v1/products", s.requireUser(s.handleProducts))
 	r.GET("/api/v1/products/discover", s.requireUser(s.handleDiscoverProducts))
 	r.GET("/api/v1/products/{id}/review", s.requireUser(s.handleProductReview))

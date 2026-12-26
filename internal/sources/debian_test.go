@@ -69,11 +69,17 @@ func TestDebianParserDetectsSchemaDrift(t *testing.T) {
 
 func TestDebianSearchPackages(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path != "/api/src/openssl/" {
-			t.Errorf("unexpected path %s", request.URL.Path)
-		}
 		writer.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(writer, `{"package":"openssl","versions":[{"version":"3.0.16-1","suites":["bookworm","sid"]},{"version":"3.0.17-1","suites":["sid"]},{"version":"3.0.15-1","suites":["bookworm"]}]}`)
+		switch request.URL.Path {
+		case "/api/search/openssl/":
+			fmt.Fprint(writer, `{"query":"openssl","results":{"exact":{"name":"openssl"},"other":[{"name":"libssl-dev"}]}}`)
+		case "/api/src/openssl/":
+			fmt.Fprint(writer, `{"package":"openssl","versions":[{"version":"3.0.16-1","suites":["bookworm","sid"]},{"version":"3.0.17-1","suites":["sid"]},{"version":"3.0.15-1","suites":["bookworm"]}]}`)
+		case "/api/src/libssl-dev/":
+			fmt.Fprint(writer, `{"package":"libssl-dev","versions":[{"version":"3.0.17-1","suites":["sid"]}]}`)
+		default:
+			writer.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	defer server.Close()
 	client := DebianClient{SearchBaseURL: server.URL + "/api/src/", HTTP: &RetryClient{Client: server.Client(), MaxAttempts: 1}}
@@ -81,28 +87,59 @@ func TestDebianSearchPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(candidates) != 1 {
-		t.Fatalf("expected 1 candidate, got %d: %#v", len(candidates), candidates)
+	if len(candidates) != 2 {
+		t.Fatalf("expected 2 candidates, got %d: %#v", len(candidates), candidates)
 	}
-	if candidates[0].Name != "openssl" || candidates[0].Version != "3.0.17-1" || candidates[0].URL == "" {
+	if candidates[0].Name != "openssl" || candidates[0].URL == "" {
 		t.Fatalf("unexpected candidate: %#v", candidates[0])
 	}
-	if len(candidates[0].Suites) != 1 || candidates[0].Suites[0] != "sid" {
-		t.Fatalf("expected suites of the latest version, got %#v", candidates[0].Suites)
+	if len(candidates[0].Versions) != 3 {
+		t.Fatalf("expected 3 versions, got %d: %#v", len(candidates[0].Versions), candidates[0].Versions)
+	}
+	if candidates[0].Versions[0].Version != "3.0.17-1" {
+		t.Fatalf("expected versions sorted descending, got %#v", candidates[0].Versions)
+	}
+	if candidates[1].Name != "libssl-dev" {
+		t.Fatalf("expected second candidate libssl-dev, got %#v", candidates[1])
 	}
 }
 
 func TestDebianSearchPackagesNotFound(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		writer.WriteHeader(http.StatusNotFound)
+		writer.Header().Set("Content-Type", "application/json")
+		if request.URL.Path == "/api/search/missing-package/" {
+			fmt.Fprint(writer, `{"query":"missing-package","results":{"exact":null,"other":[]}}`)
+			return
+		}
+		fmt.Fprint(writer, `{"error":404}`)
 	}))
 	defer server.Close()
-	client := DebianClient{SearchBaseURL: server.URL, HTTP: &RetryClient{Client: server.Client(), MaxAttempts: 1}}
+	client := DebianClient{SearchBaseURL: server.URL + "/api/src/", HTTP: &RetryClient{Client: server.Client(), MaxAttempts: 1}}
 	candidates, err := client.SearchPackages(context.Background(), "missing-package", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(candidates) != 0 {
 		t.Fatalf("expected no candidates for an unknown package, got %#v", candidates)
+	}
+}
+
+func TestDebianSearchPackagesErrorBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		if request.URL.Path == "/api/search/nginx/" {
+			fmt.Fprint(writer, `{"query":"nginx","results":{"exact":{"name":"nginx"},"other":[]}}`)
+			return
+		}
+		fmt.Fprint(writer, `{"error":404}`)
+	}))
+	defer server.Close()
+	client := DebianClient{SearchBaseURL: server.URL + "/api/src/", HTTP: &RetryClient{Client: server.Client(), MaxAttempts: 1}}
+	candidates, err := client.SearchPackages(context.Background(), "nginx", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("expected no candidates when package fetch returns error body, got %#v", candidates)
 	}
 }

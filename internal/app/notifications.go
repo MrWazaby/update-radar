@@ -200,7 +200,7 @@ func (s *Server) handleTestChannel(e *core.RequestEvent) error {
 	}
 	channel := channelFromRecord(record)
 	channel.Enabled = true
-	delivery := s.sender().Send(e.Request.Context(), channel, notify.Event{Type: "test", Title: "Update Radar test", Message: "This test was sent from your Update Radar dashboard."})
+	delivery := s.sender().Send(e.Request.Context(), channel, notify.Event{Type: "test", Title: "Update Radar test", Message: "This test was sent from your Update Radar dashboard.", ClickURL: s.updateURL("")})
 	saved, err := s.saveDelivery(record.Id, "", delivery)
 	if err != nil {
 		return s.internalError(e, err)
@@ -271,7 +271,8 @@ func (s *Server) notifyUpdate(updateID string) error {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			delivery := s.sender().Send(ctx, channelFromRecord(channel), notify.Event{Type: eventType, Title: update.GetString("title"), Message: notificationMessage(update), UpdateID: update.Id})
+			clickURL := s.updateURL(update.Id)
+			delivery := s.sender().Send(ctx, channelFromRecord(channel), notify.Event{Type: eventType, Title: update.GetString("title"), Message: notificationMessage(update), UpdateID: update.Id, ClickURL: clickURL})
 			cancel()
 			if _, err := s.saveDelivery(channel.Id, update.Id, delivery); err != nil {
 				errs = append(errs, err)
@@ -282,6 +283,17 @@ func (s *Server) notifyUpdate(updateID string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s *Server) updateURL(updateID string) string {
+	base := s.configuredOrigin()
+	if base == "" {
+		return ""
+	}
+	if updateID == "" {
+		return base + "/updates"
+	}
+	return base + "/updates/" + updateID
 }
 
 func notificationMessage(update *core.Record) string {
@@ -357,7 +369,7 @@ func (s *Server) runDigest(ctx context.Context) (resultErr error) {
 				break
 			}
 		}
-		delivery := s.sender().Send(ctx, channelFromRecord(channel), notify.Event{Type: "digest", Title: "Update Radar digest", Message: strings.Join(lines, "\n")})
+		delivery := s.sender().Send(ctx, channelFromRecord(channel), notify.Event{Type: "digest", Title: "Update Radar digest", Message: strings.Join(lines, "\n"), ClickURL: s.updateURL("")})
 		if _, err := s.saveDelivery(channel.Id, "", delivery); err != nil {
 			errs = append(errs, err)
 		}

@@ -76,10 +76,10 @@ onMounted(load)
           <p class="field-hint">Schema drift fails visibly without discarding last known good data. Repository versions are not fixed versions; fixed version “0” means no recorded fix.</p>
         </article>
         <article class="integration-row integration-ai">
-          <div class="section-heading"><span class="section-icon"><AppIcon name="code" :size="20" /></span><div><h2>Mistral analysis</h2><p>Backend only / per-subscription opt-in / structured output validation / input-hash cache</p></div><span class="badge" :class="data.mistral_configured ? 'badge-ai' : 'badge-not_configured'">{{ data.mistral_configured ? 'Configured' : 'Analysis unavailable' }}</span></div>
-          <dl class="host-facts"><div class="host-fact"><dt>Server API key</dt><dd>{{ data.mistral_configured ? 'Configured (hidden)' : 'Not configured' }}</dd></div><div class="host-fact"><dt>Model</dt><dd class="mono">{{ data.mistral_model }}</dd></div><div class="host-fact"><dt>Environment</dt><dd class="mono">MISTRAL_API_KEY</dd></div><div class="host-fact"><dt>Default policy</dt><dd>Opt-out per subscription</dd></div></dl>
-          <p class="field-hint">Mistral analysis is separate from deterministic severity. Model output cannot change applicability or workflow status. If unavailable, deterministic evidence remains visible.</p>
-          <NuxtLink to="/products" class="text-link">Manage subscription analysis opt-in</NuxtLink>
+          <div class="section-heading"><span class="section-icon"><AppIcon name="code" :size="20" /></span><div><h2>AI analysis</h2><p>Backend only / per-subscription opt-in / structured output validation / input-hash cache</p></div><span class="badge" :class="data.mistral_configured || data.openai_configured ? 'badge-ai' : 'badge-not_configured'">{{ data.mistral_configured || data.openai_configured ? 'Configured' : 'Analysis unavailable' }}</span></div>
+          <dl class="host-facts"><div class="host-fact"><dt>Mistral (default)</dt><dd>{{ data.mistral_configured ? 'Configured (hidden)' : 'Not configured' }}</dd></div><div class="host-fact"><dt>Default model</dt><dd class="mono">{{ data.mistral_model }}</dd></div><div class="host-fact"><dt>OpenAI</dt><dd>{{ data.openai_configured ? 'Configured (hidden)' : 'Not configured' }}</dd></div><div class="host-fact"><dt>Environment</dt><dd class="mono">MISTRAL_API_KEY / OPENAI_API_KEY</dd></div></dl>
+          <p class="field-hint">AI analysis is separate from deterministic severity. Model output cannot change applicability or workflow status. Each user picks their provider and model in Settings → Preferences; custom OpenAI-compatible endpoints use a per-user encrypted key. If unavailable, deterministic evidence remains visible.</p>
+          <NuxtLink to="/settings/general" class="text-link">Choose AI provider and model</NuxtLink>
         </article>
       </section>
 

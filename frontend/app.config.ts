@@ -27,6 +27,19 @@ export default defineAppConfig({
     alert: { rounded: 'rounded-lg', padding: 'p-4' },
     badge: { rounded: 'rounded-full', font: 'font-semibold' },
     card: { rounded: 'rounded-xl', ring: 'ring-1 ring-[var(--line)]', background: 'bg-[var(--surface)]', body: { padding: 'p-5' } },
-    slideover: { overlay: { background: 'bg-black/40' }, base: 'bg-[var(--surface)] text-[var(--ink)] overflow-y-auto' }
+    modal: {
+      overlay: { background: 'bg-black/50 dark:bg-black/70' },
+      base: 'bg-[var(--surface)] text-[var(--ink)]',
+      width: 'max-w-3xl'
+    },
+    slideover: {
+      overlay: { background: 'bg-black/50 dark:bg-black/70' },
+      base: 'bg-[var(--surface)] text-[var(--ink)] overflow-y-auto'
+    },
+    notification: {
+      base: 'bg-[var(--surface)] text-[var(--ink)] ring-1 ring-[var(--line)]',
+      title: 'text-[var(--ink)]',
+      description: 'text-[var(--muted)]'
+    }
   }
 })

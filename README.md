@@ -1,6 +1,6 @@
 # Update Radar
 
-Update Radar is a multi-user maintenance console for software releases, security evidence, and manually imported Linux package snapshots. It keeps deterministic severity separate from Mistral advisory urgency and leaves every update decision with the signed-in user.
+Update Radar is a multi-user maintenance console for software releases, security evidence, and manually imported Linux package snapshots. It keeps deterministic severity separate from AI advisory urgency and leaves every update decision with the signed-in user.
 
 The application never installs updates, executes remediation, enrolls hosts, or changes a decision automatically. The Bash inventory script and the web application never communicate: a user moves a JSON report between them manually.
 
@@ -22,7 +22,7 @@ Exact tool versions are pinned in `.nvmrc`, `.go-version`, `.tool-versions`, `go
 main.go                         serve/superuser commands, flags, TLS, embedded SPA
 migrations/                     embedded schema migrations
 internal/app/                   PocketBase bootstrap, authorization, routes, ingestion, imports
-internal/analysis/              Mistral client, minimal input, advisory schema and cache keys
+internal/analysis/              OpenAI-compatible AI client, minimal input, advisory schema and cache keys
 internal/inventory/             strict JSON validation, matching, embedded offline script
 internal/notify/                AES-256-GCM, redaction, SSRF controls, Ntfy/Gotify delivery
 internal/sources/               GitHub, NVD, Debian, retries and scheduler
@@ -125,9 +125,11 @@ Flags override the corresponding environment defaults. Durations use Go syntax s
 | `NVD_API_URL` | NVD CVE 2.0 endpoint, primarily for tests | Official NVD endpoint |
 | `UPDATE_RADAR_NVD_REQUEST_DELAY` | Delay between NVD pages | 6s without a key, 600ms with one |
 | `DEBIAN_TRACKER_URL` | Debian JSON export, primarily for tests | Official Debian Security Tracker export |
-| `MISTRAL_API_KEY` | Optional server-wide Mistral key | Empty; analysis unavailable |
+| `MISTRAL_API_KEY` | Optional server-wide Mistral key (default AI provider) | Empty; Mistral analysis unavailable |
 | `MISTRAL_MODEL` | Mistral model name | `mistral-small-latest` |
 | `MISTRAL_BASE_URL` | Mistral chat-completions endpoint, primarily for tests | Official Mistral endpoint |
+| `OPENAI_API_KEY` | Optional server-wide OpenAI key; enables the OpenAI provider for all users | Empty; OpenAI provider not configurable |
+| `OPENAI_BASE_URL` | OpenAI chat-completions endpoint override, primarily for tests | `https://api.openai.com/v1/chat/completions` |
 | `ALLOW_PRIVATE_NOTIFICATION_TARGETS` | Explicitly allow private/loopback receivers | `false`; metadata addresses always blocked |
 | `UPDATE_RADAR_DISABLE_SCHEDULER` | Disable all background source and digest jobs | `false` |
 | `UPDATE_RADAR_GITHUB_INTERVAL` | GitHub polling interval | `15m` |
@@ -137,7 +139,7 @@ Flags override the corresponding environment defaults. Durations use Go syntax s
 | `UPDATE_RADAR_SUPERUSER_EMAIL` / `--email` | Superuser email for the `superuser` command | Empty |
 | `UPDATE_RADAR_SUPERUSER_PASSWORD` / `--password` | Superuser password for that command | Empty |
 
-Tokens and keys are read only on the backend. They are never sent to the SPA, Mistral prompts, or notification logs.
+Tokens and keys are read only on the backend. They are never sent to the SPA, AI prompts, or notification logs. Per-user custom AI API keys are stored encrypted with AES-256-GCM, write-only like notification secrets.
 
 ## Custom API routes
 
@@ -149,7 +151,9 @@ All custom routes except registration and login require authentication. Standard
 | `POST /api/v1/auth/session` | Set the HTTP-only session cookie used for browser script download |
 | `POST /api/v1/auth/logout` | Revoke the current auth token and clear the cookie |
 | `GET /api/v1/scripts/update-radar-inventory.sh` | Download the embedded offline Bash script |
-| `GET /api/v1/integrations` | Source, scheduler, encryption, and Mistral configuration status |
+| `GET /api/v1/integrations` | Source, scheduler, encryption, and AI configuration status |
+| `GET /api/v1/preferences` | Per-user AI provider/model preferences and provider availability |
+| `PUT /api/v1/preferences` | Save per-user AI provider, model, base URL, and custom API key |
 | `GET /api/v1/scheduler` | Scheduler health |
 | `POST /api/v1/scheduler` | Pause/resume; superuser only |
 | `POST /api/v1/checks` | Manual source checks with a five-minute per-product cooldown |
@@ -157,7 +161,9 @@ All custom routes except registration and login require authentication. Standard
 | `GET /api/v1/updates/{id}` | Release, CVE, Debian, inventory, assessment, and history evidence |
 | `PATCH /api/v1/updates/{id}/state` | Reversible manual decision; Won’t do requires a note |
 | `POST /api/v1/updates/bulk-state` | Apply one decision to up to 100 selected updates; per-item errors are reported |
-| `POST /api/v1/updates/{id}/analysis` | Opt-in Mistral assessment or unavailable state |
+| `POST /api/v1/updates/{id}/analysis` | Opt-in AI assessment or unavailable state |
+| `POST /api/v1/updates/{id}/questions` | Ask a follow-up question about an update, answered from the same evidence |
+| `GET /api/v1/updates/{id}/questions` | List the current user's follow-up questions and answers |
 | `GET /api/v1/products` | Catalog visible to the current user |
 | `POST /api/v1/products` | Create a private custom product and subscribe |
 | `PATCH /api/v1/products/{id}` | Edit an owned custom product |
@@ -205,7 +211,8 @@ Copy the JSON file to the browser host and select it under **Import host invento
 - CSP, frame denial, `nosniff`, referrer policy, and HSTS when TLS is enabled are set by the backend.
 - Notification secrets are write-only and encrypted with AES-256-GCM. Credentialed URLs, tokens, response bodies, and sensitive errors are redacted.
 - Notification destinations are resolved and checked both before sending and while dialing. Redirects are restricted. Cloud metadata endpoints remain blocked even when private receivers are explicitly allowed.
-- Mistral calls are backend-only and triggered manually per update from the triage detail. Minimal evidence, structured-output validation, bounded retries, and input-hash caching are used. Model output cannot alter severity, applicability, or workflow state.
+- AI calls are backend-only and triggered manually per update from the triage detail. Minimal evidence, structured-output validation, bounded retries, and input-hash caching are used. Model output cannot alter severity, applicability, or workflow state.
+- Each user chooses their AI provider and model in **Settings → Preferences**. Mistral is the default and uses the server-wide `MISTRAL_API_KEY`. OpenAI requires the server-wide `OPENAI_API_KEY`. A custom OpenAI-compatible endpoint (Ollama, LM Studio, LiteLLM, vLLM, …) uses a per-user base URL and an optional per-user API key stored encrypted. Providers without a server key are shown as not configured and rejected on save.
 
 There is no automatic purge job. The effective retention policy is:
 
@@ -217,7 +224,9 @@ There is no automatic purge job. The effective retention policy is:
 | Decisions and history | Retained until update/product/user deletion; unsubscribing does not delete them |
 | Notification channels and secrets | Retained until channel/user deletion; delivery records cascade with channel deletion |
 | Delivery logs | No time-based purge; the API shows the latest 100 per channel |
-| Mistral assessments | Cached until update deletion or explicit operator cleanup; no time-based expiry |
+| AI assessments | Cached per model until update deletion or explicit operator cleanup; no time-based expiry |
+| AI questions and answers | Retained per user until update/user deletion or explicit operator cleanup |
+| AI preferences and custom API keys | Retained until user deletion; custom keys are encrypted and write-only |
 | Source health | Last success is preserved across failed attempts; states remain until explicit operator cleanup |
 
 Operators should encrypt `pb_data` and its backups, restrict filesystem access, and define an external backup/deletion schedule appropriate to their organization.
