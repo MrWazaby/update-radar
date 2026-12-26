@@ -17,6 +17,82 @@ const theme = computed({
   set: (value: string) => { colorMode.preference = value }
 })
 
+interface AIProvider {
+  id: string
+  name: string
+  default_model: string
+  models: string[]
+  configured: boolean
+}
+interface AIPreferences {
+  ai_provider: string
+  ai_model: string
+  ai_base_url: string
+  providers: AIProvider[]
+  server_default_model: string
+  server_provider_configured: boolean
+}
+
+const aiPrefs = ref<AIPreferences | null>(null)
+const aiProvider = ref('')
+const aiModel = ref('')
+const aiBaseURL = ref('')
+const aiSaving = ref(false)
+const aiError = ref('')
+const aiLoading = ref(true)
+
+const selectedProvider = computed(() => {
+  return aiPrefs.value?.providers.find(p => p.id === aiProvider.value)
+})
+
+const modelOptions = computed(() => {
+  const provider = selectedProvider.value
+  if (!provider) return []
+  if (provider.id === 'custom') return []
+  return provider.models
+})
+
+async function loadAIPrefs() {
+  aiLoading.value = true
+  aiError.value = ''
+  try {
+    const result = await apiFetch<AIPreferences>('/api/v1/preferences')
+    aiPrefs.value = result
+    aiProvider.value = result.ai_provider || 'mistral'
+    aiModel.value = result.ai_model || ''
+    aiBaseURL.value = result.ai_base_url || ''
+  } catch (cause) {
+    aiError.value = cause instanceof ApiError ? cause.message : 'AI preferences could not be loaded.'
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+async function saveAIPrefs() {
+  aiSaving.value = true
+  aiError.value = ''
+  try {
+    await apiFetch('/api/v1/preferences', {
+      method: 'PUT',
+      body: { ai_provider: aiProvider.value, ai_model: aiModel.value, ai_base_url: aiBaseURL.value }
+    })
+    toast.add({ title: 'AI preferences saved', description: 'Your AI provider and model will be used for future analyses.', color: 'green' })
+    await loadAIPrefs()
+  } catch (cause) {
+    aiError.value = cause instanceof ApiError ? cause.message : 'AI preferences could not be saved.'
+  } finally {
+    aiSaving.value = false
+  }
+}
+
+function onProviderChange() {
+  const provider = selectedProvider.value
+  if (provider && provider.id !== 'custom') {
+    aiModel.value = provider.default_model
+    aiBaseURL.value = ''
+  }
+}
+
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -49,6 +125,8 @@ async function changePassword() {
     passwordSaving.value = false
   }
 }
+
+onMounted(loadAIPrefs)
 </script>
 
 <template>
@@ -75,6 +153,46 @@ async function changePassword() {
         <p class="field-hint">The theme is stored in this browser and applies immediately.</p>
       </section>
     </div>
+
+    <section class="panel" aria-labelledby="ai-title">
+      <div class="section-heading"><span class="section-icon"><AppIcon name="code" :size="20" /></span><div><h2 id="ai-title">AI analysis preferences</h2><p>Choose the AI provider and model used for update analysis and follow-up questions.</p></div></div>
+      <div v-if="aiLoading" class="field-hint">Loading AI preferences…</div>
+      <template v-else-if="aiPrefs">
+        <div v-if="!aiPrefs.server_provider_configured" class="notice notice-warning" style="margin-bottom:16px">
+          <AppIcon name="alert" :size="16" />
+          <p>No server-wide AI API key is configured. Set <span class="mono">MISTRAL_API_KEY</span> on the server to enable AI analysis.</p>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="ai-provider">AI provider</label>
+            <select id="ai-provider" v-model="aiProvider" class="input" @change="onProviderChange">
+              <option v-for="provider in aiPrefs.providers" :key="provider.id" :value="provider.id">
+                {{ provider.name }}{{ provider.id === 'mistral' ? ' (default)' : '' }}
+              </option>
+            </select>
+            <p class="field-hint">Mistral is the default. Other providers use the same server API key unless a custom base URL is set.</p>
+          </div>
+          <div class="field">
+            <label for="ai-model">Model</label>
+            <select v-if="modelOptions.length" id="ai-model" v-model="aiModel" class="input">
+              <option v-for="model in modelOptions" :key="model" :value="model">{{ model }}</option>
+            </select>
+            <input v-else id="ai-model" v-model="aiModel" type="text" class="input mono" placeholder="Enter model name" maxlength="120">
+            <p class="field-hint">Server default: <span class="mono">{{ aiPrefs.server_default_model }}</span></p>
+          </div>
+          <div v-if="aiProvider === 'custom'" class="field form-grid-full">
+            <label for="ai-base-url">Custom API base URL</label>
+            <input id="ai-base-url" v-model="aiBaseURL" type="url" class="input mono" placeholder="https://api.example.com/v1/chat/completions" maxlength="2000">
+            <p class="field-hint">OpenAI-compatible chat completions endpoint.</p>
+          </div>
+        </div>
+        <p v-if="aiError" class="field-error" role="alert">{{ aiError }}</p>
+        <div class="inline" style="margin-top:12px">
+          <UButton type="button" :loading="aiSaving" @click="saveAIPrefs">Save AI preferences</UButton>
+        </div>
+      </template>
+      <p v-else-if="aiError" class="field-error" role="alert">{{ aiError }}</p>
+    </section>
 
     <section class="panel" aria-labelledby="password-title">
       <div class="section-heading"><span class="section-icon"><AppIcon name="shield" :size="20" /></span><div><h2 id="password-title">Change password</h2><p>Use at least 12 characters. You stay signed in on this device.</p></div></div>

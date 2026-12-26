@@ -32,6 +32,7 @@ type Event struct {
 	Title    string
 	Message  string
 	UpdateID string
+	ClickURL string
 }
 
 type Delivery struct {
@@ -109,6 +110,7 @@ func buildRequest(channel Channel, secret string, event Event) (string, map[stri
 	}
 	headers := map[string]string{"Accept": "application/json"}
 	body := event.Message
+	clickURL := strings.TrimSpace(event.ClickURL)
 	switch channel.Type {
 	case "ntfy":
 		if strings.TrimSpace(channel.Destination) == "" {
@@ -125,6 +127,10 @@ func buildRequest(channel Channel, secret string, event Event) (string, map[stri
 			headers["Tags"] = channel.Tags
 		}
 		headers["Title"] = event.Title
+		if clickURL != "" {
+			headers["Click"] = clickURL
+			headers["Actions"] = fmt.Sprintf("view, Open in Update Radar, %s", clickURL)
+		}
 		headers["Content-Type"] = "text/plain; charset=utf-8"
 		return endpoint, headers, body, nil
 	case "gotify":
@@ -141,6 +147,13 @@ func buildRequest(channel Channel, secret string, event Event) (string, map[stri
 			headers["Content-Type"] = "text/markdown; charset=utf-8"
 		}
 		body = "**" + event.Title + "**\n\n" + event.Message
+		if clickURL != "" {
+			if channel.Markdown {
+				body += fmt.Sprintf("\n\n[Open in Update Radar](%s)", clickURL)
+			} else {
+				body += "\n\nOpen in Update Radar: " + clickURL
+			}
+		}
 		return endpoint, headers, body, nil
 	default:
 		return "", nil, "", errors.New("unsupported notification channel type")

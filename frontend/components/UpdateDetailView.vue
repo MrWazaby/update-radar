@@ -3,6 +3,14 @@ import type { Assessment, UpdateDetailResponse, UpdateStatus } from '~/types/rad
 import { apiFetch, ApiError } from '~/composables/useApi'
 import { formatDate, statusLabel, statusOptions } from '~/utils/format'
 
+interface AIQuestion {
+  id: string
+  question: string
+  answer: string
+  model: string
+  timestamp: string
+}
+
 const props = withDefaults(defineProps<{ updateId: string; inSlideover?: boolean }>(), { inSlideover: false })
 const emit = defineEmits<{ changed: []; close: [] }>()
 const toast = useToast()
@@ -17,6 +25,11 @@ const decisionError = ref('')
 const saving = ref(false)
 const analysisLoading = ref(false)
 const analysisError = ref('')
+const questionText = ref('')
+const questionLoading = ref(false)
+const questionError = ref('')
+const questions = ref<AIQuestion[]>([])
+const questionsLoaded = ref(false)
 
 const statusDescriptions: Record<UpdateStatus, string> = {
   to_check: 'Evidence needs review',
@@ -71,15 +84,53 @@ async function runAnalysis() {
   try {
     const result = await apiFetch<{ assessment: Assessment; cached: boolean }>(`/api/v1/updates/${props.updateId}/analysis`, { method: 'POST', body: {} })
     if (detail.value) detail.value.assessment = result.assessment
-    toast.add({ title: result.cached ? 'Cached analysis loaded' : 'Mistral analysis complete', description: 'Mistral analysis only. No severity or workflow state changed.', color: 'green' })
+    toast.add({ title: result.cached ? 'Cached analysis loaded' : 'AI analysis complete', description: 'AI analysis only. No severity or workflow state changed.', color: 'green' })
   } catch (cause) {
-    analysisError.value = cause instanceof ApiError ? cause.message : 'Mistral analysis is unavailable. Deterministic evidence is still available.'
+    analysisError.value = cause instanceof ApiError ? cause.message : 'AI analysis is unavailable. Deterministic evidence is still available.'
   } finally {
     analysisLoading.value = false
   }
 }
 
-watch(() => props.updateId, load, { immediate: true })
+async function loadQuestions() {
+  if (questionsLoaded.value) return
+  try {
+    const result = await apiFetch<{ questions: AIQuestion[] }>(`/api/v1/updates/${props.updateId}/questions`)
+    questions.value = result.questions
+    questionsLoaded.value = true
+  } catch {
+    questions.value = []
+    questionsLoaded.value = true
+  }
+}
+
+async function askQuestion() {
+  const question = questionText.value.trim()
+  if (!question) return
+  questionLoading.value = true
+  questionError.value = ''
+  try {
+    const result = await apiFetch<AIQuestion>(`/api/v1/updates/${props.updateId}/questions`, {
+      method: 'POST',
+      body: { question }
+    })
+    questions.value.push(result)
+    questionText.value = ''
+    questionsLoaded.value = true
+  } catch (cause) {
+    questionError.value = cause instanceof ApiError ? cause.message : 'The AI assistant is unavailable. Deterministic evidence is still available.'
+  } finally {
+    questionLoading.value = false
+  }
+}
+
+watch(() => props.updateId, () => {
+  questions.value = []
+  questionsLoaded.value = false
+  questionText.value = ''
+  questionError.value = ''
+  load()
+}, { immediate: true })
 </script>
 
 <template>
@@ -193,7 +244,7 @@ watch(() => props.updateId, load, { immediate: true })
             <section class="evidence-block ai-block">
               <div class="evidence-head">
                 <span class="evidence-icon"><AppIcon name="code" :size="18" /></span>
-                <div><h3>Mistral analysis</h3><p>Analysis output / separate from deterministic severity and workflow status</p></div>
+                <div><h3>AI analysis</h3><p>Analysis output / separate from deterministic severity and workflow status</p></div>
               </div>
               <div class="evidence-body">
                 <template v-if="detail.assessment">
@@ -208,11 +259,35 @@ watch(() => props.updateId, load, { immediate: true })
                 </template>
                 <template v-else>
                   <p><strong>No analysis is stored for this update.</strong></p>
-                  <p>Analysis requires the server-wide Mistral key and this subscription’s opt-in. Only minimal product, version, release, and security evidence is sent.</p>
-                  <UButton type="button" color="purple" variant="soft" :loading="analysisLoading" @click="runAnalysis">Run Mistral analysis</UButton>
+                  <p>Analysis requires the server-wide AI key and this subscription’s opt-in. Only minimal product, version, release, and security evidence is sent.</p>
+                  <UButton type="button" color="purple" variant="soft" :loading="analysisLoading" @click="runAnalysis">Run AI analysis</UButton>
                 </template>
                 <div v-if="analysisError" class="notice notice-warning" role="alert"><AppIcon name="alert" :size="16" /><p>{{ analysisError }}</p></div>
-                <p class="advisory-note">Mistral analysis only. This output cannot change severity, applicability, or workflow status.</p>
+                <p class="advisory-note">AI analysis only. This output cannot change severity, applicability, or workflow status.</p>
+              </div>
+            </section>
+            <section v-if="detail.assessment" class="evidence-block ai-block">
+              <div class="evidence-head">
+                <span class="evidence-icon"><AppIcon name="code" :size="18" /></span>
+                <div><h3>Ask about this update</h3><p>Follow-up questions answered from the same evidence</p></div>
+              </div>
+              <div class="evidence-body">
+                <div v-if="questions.length" class="stack-sm" style="margin-bottom:14px">
+                  <div v-for="item in questions" :key="item.id" class="ai-qa-item">
+                    <p class="ai-qa-question"><strong>Q:</strong> {{ item.question }}</p>
+                    <p class="ai-qa-answer">{{ item.answer }}</p>
+                    <p class="mono" style="font-size:11px;margin-top:4px">{{ item.model }} / {{ formatDate(item.timestamp) }}</p>
+                  </div>
+                </div>
+                <form class="inline" style="align-items:flex-start" @submit.prevent="askQuestion">
+                  <div class="field" style="flex:1;margin:0">
+                    <label for="ai-question" class="sr-only">Ask a question about this update</label>
+                    <textarea id="ai-question" v-model="questionText" maxlength="2000" placeholder="e.g. Does this CVE affect Debian bookworm?" rows="2" style="min-height:60px" @focus="loadQuestions" />
+                  </div>
+                  <UButton type="submit" color="purple" variant="soft" :loading="questionLoading" :disabled="!questionText.trim()" style="margin-top:2px">Ask</UButton>
+                </form>
+                <div v-if="questionError" class="notice notice-warning" role="alert" style="margin-top:10px"><AppIcon name="alert" :size="16" /><p>{{ questionError }}</p></div>
+                <p class="advisory-note">Answers use only the evidence on this page. They cannot change severity, applicability, or workflow status.</p>
               </div>
             </section>
           </div>

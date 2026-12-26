@@ -497,6 +497,10 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 			return
 		}
 		writer.Header().Set("Content-Type", "application/json")
+		if strings.Contains(request.URL.Path, "/search/") {
+			fmt.Fprint(writer, `{"query":"caddy","results":{"exact":{"name":"caddy"},"other":[]}}`)
+			return
+		}
 		fmt.Fprint(writer, `{"package":"caddy","versions":[{"version":"2.7.6-1","suites":["bookworm"]},{"version":"2.7.5-1","suites":["bookworm"]}]}`)
 	}))
 	defer debian.Close()
@@ -520,8 +524,11 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 		} `json:"github"`
 		Debian struct {
 			Results []struct {
-				Name    string `json:"name"`
-				Version string `json:"version"`
+				Name     string `json:"name"`
+				Versions []struct {
+					Version string   `json:"version"`
+					Suites  []string `json:"suites"`
+				} `json:"versions"`
 			} `json:"results"`
 			Error string `json:"error"`
 		} `json:"debian"`
@@ -542,8 +549,11 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 	if payload.GitHub.Results[0].LatestVersion != "2.7.6" || payload.GitHub.Results[0].ReleaseDate == "" {
 		t.Fatalf("expected latest release version and date: %s", response.Body)
 	}
-	if len(payload.Debian.Results) != 1 || payload.Debian.Results[0].Name != "caddy" || payload.Debian.Results[0].Version != "2.7.6-1" || payload.Debian.Error != "" {
+	if len(payload.Debian.Results) != 1 || payload.Debian.Results[0].Name != "caddy" || payload.Debian.Error != "" {
 		t.Fatalf("unexpected debian results: %s", response.Body)
+	}
+	if len(payload.Debian.Results[0].Versions) == 0 || payload.Debian.Results[0].Versions[0].Version != "2.7.6-1" {
+		t.Fatalf("expected debian versions sorted descending: %s", response.Body)
 	}
 	if payload.Total != 2 {
 		t.Fatalf("unexpected total: %s", response.Body)

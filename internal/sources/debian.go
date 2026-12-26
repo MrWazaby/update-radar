@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -120,10 +121,14 @@ type DebianClient struct {
 }
 
 type DebianPackageCandidate struct {
-	Name    string   `json:"name"`
+	Name     string          `json:"name"`
+	URL      string          `json:"url"`
+	Versions []DebianVersion `json:"versions"`
+}
+
+type DebianVersion struct {
 	Version string   `json:"version"`
 	Suites  []string `json:"suites"`
-	URL     string   `json:"url"`
 }
 
 type debianSourcePackage struct {
@@ -134,20 +139,29 @@ type debianSourcePackage struct {
 	} `json:"versions"`
 }
 
-func (c *DebianClient) SearchPackages(ctx context.Context, query string, _ int) ([]DebianPackageCandidate, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
-		return nil, errors.New("a search query is required")
-	}
+type debianSearchResponse struct {
+	Results struct {
+		Exact *struct {
+			Name string `json:"name"`
+		} `json:"exact"`
+		Other []struct {
+			Name string `json:"name"`
+		} `json:"other"`
+	} `json:"results"`
+}
+
+func (c *DebianClient) searchBaseURL() string {
 	baseURL := c.SearchBaseURL
 	if baseURL == "" {
 		baseURL = "https://sources.debian.org/api/src/"
 	}
-	endpoint, err := url.Parse(strings.TrimRight(baseURL, "/") + "/" + url.PathEscape(query) + "/")
-	if err != nil {
-		return nil, err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	return strings.TrimRight(baseURL, "/")
+}
+
+func (c *DebianClient) fetchPackage(ctx context.Context, name string) (*DebianPackageCandidate, error) {
+	baseURL := c.searchBaseURL()
+	endpoint := baseURL + "/" + url.PathEscape(name) + "/"
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -158,37 +172,139 @@ func (c *DebianClient) SearchPackages(ctx context.Context, query string, _ int) 
 		return nil, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusNotFound {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-		return []DebianPackageCandidate{}, nil
-	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		return nil, fmt.Errorf("Debian sources returned HTTP %d", response.StatusCode)
 	}
-	var pkg debianSourcePackage
-	if err := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&pkg); err != nil {
+	var raw json.RawMessage
+	if err := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&raw); err != nil {
 		return nil, errors.New("Debian sources returned an invalid package response")
 	}
-	name := strings.TrimSpace(pkg.Package)
-	if name == "" {
-		return []DebianPackageCandidate{}, nil
+	var errCheck struct {
+		Error int `json:"error"`
 	}
-	candidate := DebianPackageCandidate{
-		Name: name,
-		URL:  "https://sources.debian.org/src/" + url.PathEscape(name) + "/",
+	if err := json.Unmarshal(raw, &errCheck); err == nil && errCheck.Error == 404 {
+		return nil, nil
 	}
+	var pkg debianSourcePackage
+	if err := json.Unmarshal(raw, &pkg); err != nil {
+		return nil, errors.New("Debian sources returned an invalid package response")
+	}
+	pkgName := strings.TrimSpace(pkg.Package)
+	if pkgName == "" {
+		return nil, nil
+	}
+	candidate := &DebianPackageCandidate{
+		Name: pkgName,
+		URL:  "https://sources.debian.org/src/" + url.PathEscape(pkgName) + "/",
+	}
+	seen := map[string]bool{}
 	for _, entry := range pkg.Versions {
 		entryVersion := strings.TrimSpace(entry.Version)
 		if entryVersion == "" {
 			continue
 		}
-		if candidate.Version == "" || version.CompareDebian(entryVersion, candidate.Version) > 0 {
-			candidate.Version = entryVersion
-			candidate.Suites = entry.Suites
+		suites := make([]string, 0, len(entry.Suites))
+		for _, suite := range entry.Suites {
+			suite = strings.TrimSpace(suite)
+			if suite != "" && !strings.HasSuffix(suite, "-proposed-updates") && !strings.HasSuffix(suite, "-backports") && !strings.HasSuffix(suite, "-security") {
+				suites = append(suites, suite)
+			}
+		}
+		if len(suites) == 0 {
+			suites = entry.Suites
+		}
+		key := entryVersion + "\x00" + strings.Join(suites, ",")
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		candidate.Versions = append(candidate.Versions, DebianVersion{Version: entryVersion, Suites: suites})
+	}
+	sort.Slice(candidate.Versions, func(i, j int) bool {
+		return version.CompareDebian(candidate.Versions[i].Version, candidate.Versions[j].Version) > 0
+	})
+	if len(candidate.Versions) > 10 {
+		candidate.Versions = candidate.Versions[:10]
+	}
+	return candidate, nil
+}
+
+func (c *DebianClient) SearchPackages(ctx context.Context, query string, limit int) ([]DebianPackageCandidate, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errors.New("a search query is required")
+	}
+	if limit <= 0 {
+		limit = 8
+	}
+	baseURL := c.searchBaseURL()
+	searchBase := strings.TrimSuffix(baseURL, "/src")
+	searchEndpoint := searchBase + "/search/" + url.PathEscape(query) + "/"
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, searchEndpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", "Update-Radar/1.0")
+	response, err := c.http().Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return nil, fmt.Errorf("Debian sources search returned HTTP %d", response.StatusCode)
+	}
+	var search debianSearchResponse
+	if err := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&search); err != nil {
+		return nil, errors.New("Debian sources returned an invalid search response")
+	}
+	names := make([]string, 0, limit)
+	seen := map[string]bool{}
+	if search.Results.Exact != nil {
+		name := strings.TrimSpace(search.Results.Exact.Name)
+		if name != "" {
+			names = append(names, name)
+			seen[name] = true
 		}
 	}
-	return []DebianPackageCandidate{candidate}, nil
+	for _, entry := range search.Results.Other {
+		if len(names) >= limit {
+			break
+		}
+		name := strings.TrimSpace(entry.Name)
+		if name != "" && !seen[name] {
+			names = append(names, name)
+			seen[name] = true
+		}
+	}
+	if len(names) == 0 {
+		candidate, err := c.fetchPackage(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		if candidate != nil {
+			return []DebianPackageCandidate{*candidate}, nil
+		}
+		return []DebianPackageCandidate{}, nil
+	}
+	results := make([]DebianPackageCandidate, 0, len(names))
+	var errs []error
+	for _, name := range names {
+		candidate, err := c.fetchPackage(ctx, name)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if candidate != nil && len(candidate.Versions) > 0 {
+			results = append(results, *candidate)
+		}
+	}
+	if len(results) == 0 && len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return results, nil
 }
 
 func (c *DebianClient) Fetch(ctx context.Context) ([]DebianFinding, error) {

@@ -34,11 +34,14 @@ interface GitHubCandidate {
   latest_version?: string
   release_date?: string
 }
-interface DebianCandidate {
-  name: string
+interface DebianVersion {
   version: string
   suites: string[]
+}
+interface DebianCandidate {
+  name: string
   url: string
+  versions: DebianVersion[]
 }
 interface DiscoverSource<T> {
   results: T[]
@@ -253,13 +256,15 @@ function addGitHubCandidate(candidate: GitHubCandidate) {
 
 function addDebianCandidate(candidate: DebianCandidate) {
   editingId.value = ''
+  const latest = candidate.versions?.[0]?.version || ''
   form.value = {
     ...blankForm(),
     name: candidate.name,
     homepage: candidate.url,
     package_names: candidate.name,
     debian_source_package: candidate.name,
-    ecosystem: 'debian'
+    ecosystem: 'debian',
+    baseline_version: latest
   }
   formError.value = ''
   customOpen.value = true
@@ -367,7 +372,16 @@ onMounted(load)
           <ul class="review-list">
             <li v-for="candidate in discoverDebian" :key="candidate.name" class="review-item">
               <div class="spread">
-                <div><h3 class="mono">{{ candidate.name }}</h3><p><span v-if="candidate.version" class="mono">Latest {{ candidate.version }}</span><span v-if="candidate.suites?.length"> · {{ candidate.suites.join(', ') }}</span><span v-if="!candidate.version && !candidate.suites?.length">Debian source package</span></p></div>
+                <div style="flex:1;min-width:0">
+                  <h3 class="mono">{{ candidate.name }}</h3>
+                  <div v-if="candidate.versions?.length" class="stack-sm" style="margin-top:6px">
+                    <div v-for="entry in candidate.versions.slice(0, 6)" :key="entry.version" class="inline" style="gap:6px">
+                      <span class="mono" style="font-size:12px">{{ entry.version }}</span>
+                      <span v-for="suite in entry.suites" :key="suite" class="badge badge-neutral" style="font-size:10px;min-height:20px;padding:1px 6px">{{ suite }}</span>
+                    </div>
+                  </div>
+                  <p v-else class="field-hint">Debian source package</p>
+                </div>
                 <UButton type="button" size="sm" @click="addDebianCandidate(candidate)">Add product</UButton>
               </div>
             </li>
