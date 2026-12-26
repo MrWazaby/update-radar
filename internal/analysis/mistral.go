@@ -15,12 +15,13 @@ import (
 )
 
 type MistralClient struct {
-	APIKey      string
-	Model       string
-	BaseURL     string
-	HTTPClient  *http.Client
-	MaxAttempts int
-	Sleep       func(context.Context, time.Duration) error
+	APIKey        string
+	Model         string
+	BaseURL       string
+	HTTPClient    *http.Client
+	MaxAttempts   int
+	AllowEmptyKey bool
+	Sleep         func(context.Context, time.Duration) error
 }
 
 type UnavailableError struct {
@@ -30,14 +31,14 @@ type UnavailableError struct {
 func (e *UnavailableError) Error() string { return e.Message }
 
 type QuestionInput struct {
-	Question  string `json:"question"`
-	Product   string `json:"product"`
-	Context   string `json:"context"`
+	Question   string `json:"question"`
+	Product    string `json:"product"`
+	Context    string `json:"context"`
 	Assessment string `json:"assessment"`
 }
 
 func (c *MistralClient) Ask(ctx context.Context, input QuestionInput) (string, error) {
-	if strings.TrimSpace(c.APIKey) == "" {
+	if strings.TrimSpace(c.APIKey) == "" && !c.AllowEmptyKey {
 		return "", &UnavailableError{Message: "Mistral analysis is not configured"}
 	}
 	model := c.Model
@@ -105,7 +106,9 @@ func (c *MistralClient) attemptAsk(ctx context.Context, client *http.Client, bas
 	if err != nil {
 		return "", 0, err
 	}
-	request.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if c.APIKey != "" {
+		request.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	response, err := client.Do(request)
@@ -139,7 +142,7 @@ func (c *MistralClient) attemptAsk(ctx context.Context, client *http.Client, bas
 }
 
 func (c *MistralClient) Assess(ctx context.Context, input Input) (*Assessment, error) {
-	if strings.TrimSpace(c.APIKey) == "" {
+	if strings.TrimSpace(c.APIKey) == "" && !c.AllowEmptyKey {
 		return nil, &UnavailableError{Message: "Mistral analysis is not configured"}
 	}
 	model := c.Model
@@ -240,7 +243,9 @@ func (c *MistralClient) attempt(ctx context.Context, client *http.Client, baseUR
 	if err != nil {
 		return nil, 0, err
 	}
-	request.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if c.APIKey != "" {
+		request.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	response, err := client.Do(request)

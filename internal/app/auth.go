@@ -137,6 +137,7 @@ func (s *Server) handleIntegrations(e *core.RequestEvent) error {
 		"nvd_key_configured":           s.Config.NVDApiKey != "",
 		"mistral_configured":           s.Config.MistralAPIKey != "",
 		"mistral_model":                s.Config.MistralModel,
+		"openai_configured":            s.Config.OpenAIAPIKey != "",
 		"encryption_configured":        s.Box != nil,
 		"private_notification_targets": s.Config.AllowPrivateNotificationTargets,
 		"external_url":                 s.Config.ExternalURL,

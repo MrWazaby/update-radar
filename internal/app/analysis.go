@@ -28,7 +28,14 @@ func (s *Server) handleAnalyze(e *core.RequestEvent) error {
 		return e.ForbiddenError("Enable the product subscription before requesting an assessment.", nil)
 	}
 	provider, model, baseURL := s.getUserAIConfig(e.Auth.Id)
-	client := s.aiClientFor(provider, model, baseURL)
+	client, err := s.aiClientFor(e.Auth.Id, provider, model, baseURL)
+	if err != nil {
+		return e.JSON(http.StatusServiceUnavailable, map[string]any{
+			"message": "AI analysis is unavailable. Deterministic evidence is still available.",
+			"data":    map[string]any{"code": "analysis_unavailable"},
+			"status":  http.StatusServiceUnavailable,
+		})
+	}
 	input := s.analysisInput(update, product)
 	inputHash := input.Hash(model)
 	cached, err := s.App.FindFirstRecordByFilter("ai_assessments", "update = {:update} && model = {:model} && prompt_version = {:prompt} && input_hash = {:hash}", dbx.Params{"update": update.Id, "model": model, "prompt": analysis.PromptVersion, "hash": inputHash})
@@ -63,20 +70,36 @@ func (s *Server) handleAnalyze(e *core.RequestEvent) error {
 	return e.JSON(http.StatusCreated, map[string]any{"assessment": assessmentDTO(record), "cached": false})
 }
 
-func (s *Server) aiClientFor(provider, model, baseURL string) *analysis.MistralClient {
-	apiKey := s.Config.MistralAPIKey
+func (s *Server) aiClientFor(userID, provider, model, baseURL string) (*analysis.MistralClient, error) {
+	var apiKey string
+	allowEmptyKey := false
 	switch provider {
 	case "openai":
+		apiKey = s.Config.OpenAIAPIKey
+		if apiKey == "" {
+			return nil, errors.New("OpenAI is not configured on this server")
+		}
+		if baseURL == "" {
+			baseURL = s.Config.OpenAIBaseURL
+		}
 		if baseURL == "" {
 			baseURL = "https://api.openai.com/v1/chat/completions"
 		}
-	case "anthropic":
-		if baseURL == "" {
-			baseURL = "https://api.anthropic.com/v1/messages"
-		}
 	case "custom":
+		if baseURL == "" {
+			return nil, errors.New("a base URL is required for a custom AI provider")
+		}
+		allowEmptyKey = true
+		prefs, err := s.getUserPreferences(userID)
+		if err == nil && prefs.GetBool("ai_api_key_configured") {
+			apiKey, err = s.Box.Decrypt(prefs.GetString("ai_api_key_ciphertext"))
+			if err != nil {
+				return nil, errors.New("the custom AI API key could not be decrypted")
+			}
+		}
 	default:
 		provider = "mistral"
+		apiKey = s.Config.MistralAPIKey
 		if baseURL == "" {
 			baseURL = s.Config.MistralBaseURL
 		}
@@ -85,10 +108,11 @@ func (s *Server) aiClientFor(provider, model, baseURL string) *analysis.MistralC
 		model = s.Config.MistralModel
 	}
 	return &analysis.MistralClient{
-		APIKey:  apiKey,
-		Model:   model,
-		BaseURL: baseURL,
-	}
+		APIKey:        apiKey,
+		Model:         model,
+		BaseURL:       baseURL,
+		AllowEmptyKey: allowEmptyKey,
+	}, nil
 }
 
 func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
@@ -144,12 +168,19 @@ func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
 			assessment.GetString("rationale"), assessment.GetString("recommended_action"))
 	}
 	provider, model, baseURL := s.getUserAIConfig(e.Auth.Id)
-	client := s.aiClientFor(provider, model, baseURL)
+	client, err := s.aiClientFor(e.Auth.Id, provider, model, baseURL)
+	if err != nil {
+		return e.JSON(http.StatusServiceUnavailable, map[string]any{
+			"message": "AI assistant is unavailable. Deterministic evidence is still available.",
+			"data":    map[string]any{"code": "analysis_unavailable"},
+			"status":  http.StatusServiceUnavailable,
+		})
+	}
 	answer, err := client.Ask(e.Request.Context(), analysis.QuestionInput{
-		Question:    question,
-		Product:     product.GetString("name"),
-		Context:     strings.Join(contextParts, "\n"),
-		Assessment:  assessmentText,
+		Question:   question,
+		Product:    product.GetString("name"),
+		Context:    strings.Join(contextParts, "\n"),
+		Assessment: assessmentText,
 	})
 	if err != nil {
 		return e.JSON(http.StatusServiceUnavailable, map[string]any{

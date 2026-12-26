@@ -20,6 +20,8 @@ func upUserAIPrefs(txApp core.App) error {
 		text("ai_provider", 50, false),
 		text("ai_model", 120, false),
 		text("ai_base_url", 2000, false),
+		hiddenText("ai_api_key_ciphertext", 8192, false),
+		boolean("ai_api_key_configured"),
 	)
 	prefs.AddIndex("idx_user_preferences_user", true, "user", "")
 	return saveCollection(txApp, prefs)

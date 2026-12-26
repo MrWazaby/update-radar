@@ -28,6 +28,7 @@ interface AIPreferences {
   ai_provider: string
   ai_model: string
   ai_base_url: string
+  ai_api_key_configured: boolean
   providers: AIProvider[]
   server_default_model: string
   server_provider_configured: boolean
@@ -37,6 +38,7 @@ const aiPrefs = ref<AIPreferences | null>(null)
 const aiProvider = ref('')
 const aiModel = ref('')
 const aiBaseURL = ref('')
+const aiAPIKey = ref('')
 const aiSaving = ref(false)
 const aiError = ref('')
 const aiLoading = ref(true)
@@ -61,6 +63,7 @@ async function loadAIPrefs() {
     aiProvider.value = result.ai_provider || 'mistral'
     aiModel.value = result.ai_model || ''
     aiBaseURL.value = result.ai_base_url || ''
+    aiAPIKey.value = ''
   } catch (cause) {
     aiError.value = cause instanceof ApiError ? cause.message : 'AI preferences could not be loaded.'
   } finally {
@@ -74,8 +77,9 @@ async function saveAIPrefs() {
   try {
     await apiFetch('/api/v1/preferences', {
       method: 'PUT',
-      body: { ai_provider: aiProvider.value, ai_model: aiModel.value, ai_base_url: aiBaseURL.value }
+      body: { ai_provider: aiProvider.value, ai_model: aiModel.value, ai_base_url: aiBaseURL.value, ai_api_key: aiAPIKey.value }
     })
+    aiAPIKey.value = ''
     toast.add({ title: 'AI preferences saved', description: 'Your AI provider and model will be used for future analyses.', color: 'green' })
     await loadAIPrefs()
   } catch (cause) {
@@ -158,19 +162,19 @@ onMounted(loadAIPrefs)
       <div class="section-heading"><span class="section-icon"><AppIcon name="code" :size="20" /></span><div><h2 id="ai-title">AI analysis preferences</h2><p>Choose the AI provider and model used for update analysis and follow-up questions.</p></div></div>
       <div v-if="aiLoading" class="field-hint">Loading AI preferences…</div>
       <template v-else-if="aiPrefs">
-        <div v-if="!aiPrefs.server_provider_configured" class="notice notice-warning" style="margin-bottom:16px">
+        <div v-if="!aiPrefs.providers.some(p => p.configured)" class="notice notice-warning" style="margin-bottom:16px">
           <AppIcon name="alert" :size="16" />
-          <p>No server-wide AI API key is configured. Set <span class="mono">MISTRAL_API_KEY</span> on the server to enable AI analysis.</p>
+          <p>No AI provider is configured. Set <span class="mono">MISTRAL_API_KEY</span> or <span class="mono">OPENAI_API_KEY</span> on the server, or use a custom OpenAI-compatible endpoint.</p>
         </div>
         <div class="form-grid">
           <div class="field">
             <label for="ai-provider">AI provider</label>
             <select id="ai-provider" v-model="aiProvider" class="input" @change="onProviderChange">
-              <option v-for="provider in aiPrefs.providers" :key="provider.id" :value="provider.id">
-                {{ provider.name }}{{ provider.id === 'mistral' ? ' (default)' : '' }}
+              <option v-for="provider in aiPrefs.providers" :key="provider.id" :value="provider.id" :disabled="!provider.configured">
+                {{ provider.name }}{{ provider.id === 'mistral' ? ' (default)' : '' }}{{ provider.configured ? '' : ' — not configured' }}
               </option>
             </select>
-            <p class="field-hint">Mistral is the default. Other providers use the same server API key unless a custom base URL is set.</p>
+            <p class="field-hint">Mistral is the default. OpenAI requires <span class="mono">OPENAI_API_KEY</span> on the server. Custom endpoints use your own URL and optional API key, stored encrypted.</p>
           </div>
           <div class="field">
             <label for="ai-model">Model</label>
@@ -180,11 +184,18 @@ onMounted(loadAIPrefs)
             <input v-else id="ai-model" v-model="aiModel" type="text" class="input mono" placeholder="Enter model name" maxlength="120">
             <p class="field-hint">Server default: <span class="mono">{{ aiPrefs.server_default_model }}</span></p>
           </div>
-          <div v-if="aiProvider === 'custom'" class="field form-grid-full">
-            <label for="ai-base-url">Custom API base URL</label>
-            <input id="ai-base-url" v-model="aiBaseURL" type="url" class="input mono" placeholder="https://api.example.com/v1/chat/completions" maxlength="2000">
-            <p class="field-hint">OpenAI-compatible chat completions endpoint.</p>
-          </div>
+          <template v-if="aiProvider === 'custom'">
+            <div class="field form-grid-full">
+              <label for="ai-base-url">Custom API base URL</label>
+              <input id="ai-base-url" v-model="aiBaseURL" type="url" class="input mono" placeholder="https://api.example.com/v1/chat/completions" maxlength="2000">
+              <p class="field-hint">OpenAI-compatible chat completions endpoint, e.g. Ollama, LM Studio, LiteLLM or vLLM.</p>
+            </div>
+            <div class="field form-grid-full">
+              <label for="ai-api-key">API key <span class="muted">(optional)</span></label>
+              <input id="ai-api-key" v-model="aiAPIKey" type="password" class="input mono" autocomplete="off" :placeholder="aiPrefs.ai_api_key_configured ? 'Configured (hidden) — enter a new key to replace it' : 'Leave empty for key-less local endpoints'" maxlength="4000">
+              <p class="field-hint">Stored encrypted with the server encryption key and never returned to the browser.</p>
+            </div>
+          </template>
         </div>
         <p v-if="aiError" class="field-error" role="alert">{{ aiError }}</p>
         <div class="inline" style="margin-top:12px">
