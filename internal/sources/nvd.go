@@ -117,6 +117,16 @@ type nvdPage struct {
 	} `json:"vulnerabilities"`
 }
 
+func parseNVDTimestamp(value string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
+		parsed, err := time.Parse(layout, value)
+		if err == nil {
+			return parsed.UTC(), nil
+		}
+	}
+	return time.Time{}, errors.New("invalid NVD timestamp")
+}
+
 func parseNVDVulnerability(raw json.RawMessage) (*Vulnerability, error) {
 	var item struct {
 		ID           string `json:"id"`
@@ -138,11 +148,11 @@ func parseNVDVulnerability(raw json.RawMessage) (*Vulnerability, error) {
 	if !strings.HasPrefix(item.ID, "CVE-") {
 		return nil, errors.New("NVD CVE is missing a stable CVE ID")
 	}
-	published, err := time.Parse(time.RFC3339, item.Published)
+	published, err := parseNVDTimestamp(item.Published)
 	if err != nil {
 		return nil, errors.New("NVD CVE has an invalid publication timestamp")
 	}
-	modified, err := time.Parse(time.RFC3339, item.LastModified)
+	modified, err := parseNVDTimestamp(item.LastModified)
 	if err != nil {
 		modified = published
 	}
@@ -171,7 +181,7 @@ func parseNVDVulnerability(raw json.RawMessage) (*Vulnerability, error) {
 			break
 		}
 	}
-	for _, key := range []string{"cvssMetricV31", "cvssMetricV30", "cvssMetricV2"} {
+	for _, key := range []string{"cvssMetricV31", "cvssMetricV30", "cvssMetricV2", "cvssMetricV40"} {
 		for _, rawMetric := range item.Metrics[key] {
 			var metric struct {
 				CVSSData struct {
