@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/pocketbase/dbx v1.12.0
 	github.com/pocketbase/pocketbase v0.40.6
-	golang.org/x/mod v0.42.0
+	golang.org/x/mod v0.44.0
 )
 
 require (
