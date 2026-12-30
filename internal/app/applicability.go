@@ -101,6 +101,15 @@ func reviewStatus(current, candidate string) string {
 	return candidate
 }
 
+func normalizeSeverity(value string) string {
+	switch value {
+	case "critical", "high", "medium", "low":
+		return value
+	default:
+		return "unknown"
+	}
+}
+
 func applicabilityUpdateInput(product, item, mapping, vulnerability *core.Record) upsertInput {
 	metadata := metadataMap(mapping)
 	source := vulnerability.GetString("source")

@@ -31,6 +31,7 @@ async function load() {
 }
 
 async function checkNow() {
+  if (checking.value) return
   checking.value = true
   checkMessage.value = ''
   try {

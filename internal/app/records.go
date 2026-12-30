@@ -219,12 +219,10 @@ func (s *Server) loadSourceHealth() []sources.Health {
 		digestConfigured = count > 0
 	}
 	result := make([]sources.Health, 0, len(byName))
-	for _, name := range []string{"github", "nvd", "debian", "digest"} {
+	for _, name := range []string{"github", "debian", "digest"} {
 		if health, exists := byName[name]; exists {
 			interval := s.Config.GitHubInterval
 			switch name {
-			case "nvd":
-				interval = s.Config.NVDInterval
 			case "debian":
 				interval = s.Config.DebianInterval
 			case "digest":

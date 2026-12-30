@@ -30,7 +30,6 @@ export function confidenceLabel(value: string): string {
 export function sourceLabel(value: string): string {
   const labels: Record<string, string> = {
     github: 'GitHub releases',
-    nvd: 'NVD',
     debian: 'Debian tracker',
     digest: 'Notification digest',
     manual: 'Manual check'

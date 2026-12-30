@@ -65,6 +65,7 @@ function chooseFile(event: Event) {
 }
 
 async function reviewFile() {
+  if (previewLoading.value || importing.value) return
   error.value = ''
   resultMessage.value = ''
   if (!file.value) {
@@ -96,6 +97,7 @@ async function reviewFile() {
 }
 
 async function confirmImport() {
+  if (importing.value || previewLoading.value) return
   error.value = ''
   if (!file.value || !preview.value || !confirmed.value || preview.value.duplicate) return
   if (target.value === 'replace' && !selectedHostId.value) {
@@ -128,6 +130,7 @@ async function confirmImport() {
 }
 
 function reset() {
+  if (previewLoading.value || importing.value) return
   clearDraft()
   error.value = ''
   resultMessage.value = ''
@@ -158,7 +161,7 @@ function reset() {
       <div v-if="file" class="selected-file"><AppIcon name="file" :size="18" /><span class="mono">{{ file.name }}</span><span>{{ formatBytes(file.size) }}</span></div>
       <div class="inline">
         <UButton type="button" :loading="previewLoading" :disabled="!file" @click="reviewFile">Review file</UButton>
-        <UButton v-if="file" type="button" color="neutral" variant="ghost" @click="reset">Clear</UButton>
+        <UButton v-if="file" type="button" color="neutral" variant="ghost" :disabled="previewLoading || importing" @click="reset">Clear</UButton>
       </div>
       <p class="privacy-note"><AppIcon name="shield" :size="15" /> Preview performs validation and matching without writing a host, import, or subscription.</p>
     </template>
@@ -193,13 +196,13 @@ function reset() {
         </details>
         <details v-if="compact && preview.matches.length > 8" class="unmatched-list"><summary>All {{ preview.matches.length }} package matches are available in the full review</summary><NuxtLink to="/hosts#import-inventory" class="text-link">Open full review at /hosts</NuxtLink></details>
       </div>
-      <fieldset class="subscription-choices" :disabled="preview.duplicate">
+      <fieldset class="subscription-choices" :disabled="preview.duplicate || importing">
         <legend>Subscriptions to create</legend>
         <p>Only selected high-confidence matches can be subscribed. Existing subscription policies are not overwritten.</p>
         <label v-for="product in selectableProducts" :key="product.id" class="check-row"><input v-model="selectedProductIds" type="checkbox" :value="product.id"><span>{{ product.name }}</span></label>
         <p v-if="!selectableProducts.length" class="field-hint">No high-confidence product matches. The snapshot can still be imported with every package unmatched or held for review.</p>
       </fieldset>
-      <fieldset class="snapshot-choices" :disabled="preview.duplicate">
+      <fieldset class="snapshot-choices" :disabled="preview.duplicate || importing">
         <legend>Snapshot destination</legend>
         <label class="radio-row" :class="{ selected: target === 'new' }"><input v-model="target" type="radio" value="new"><span>Create a new manual server snapshot<small>Keep all existing snapshots unchanged</small></span></label>
         <label class="radio-row" :class="{ selected: target === 'replace' }"><input v-model="target" type="radio" value="replace" :disabled="!preview.hosts.length"><span>Replace an existing snapshot<small>Only snapshots owned by your account are listed</small></span></label>
@@ -212,7 +215,7 @@ function reset() {
           <input id="snapshot-display-name" v-model="displayName" class="input" maxlength="255" required>
         </div>
       </fieldset>
-      <label class="check-row confirmation-check"><input v-model="confirmed" type="checkbox" :disabled="preview.duplicate"><span>I reviewed this user-provided snapshot and confirm the selected destination and subscriptions.</span></label>
+      <label class="check-row confirmation-check"><input v-model="confirmed" type="checkbox" :disabled="preview.duplicate || importing"><span>I reviewed this user-provided snapshot and confirm the selected destination and subscriptions.</span></label>
       <p v-if="visibleMatches.length === 0" class="field-hint">No package entries were present in this report.</p>
       <div class="inline">
         <UButton type="button" :loading="importing" :disabled="!confirmed || preview.duplicate || !displayName.trim()" @click="confirmImport">Confirm manual import</UButton>

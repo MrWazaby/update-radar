@@ -60,6 +60,7 @@ const discoverDebianError = ref('')
 const discoverLoading = ref(false)
 const discoverError = ref('')
 const discoverSearched = ref(false)
+const debianVersionDrafts = ref<Record<string, string>>({})
 
 interface ProductForm {
   name: string
@@ -95,6 +96,7 @@ const filteredProducts = computed(() => {
 })
 const subscribedCount = computed(() => products.value.filter(item => item.subscription?.enabled).length)
 const reviewCount = computed(() => products.value.reduce((total, item) => total + (item.review_count || 0), 0))
+const productActionPending = computed(() => Boolean(updatingId.value || checkingId.value))
 
 function setFilter(value: string) {
   if (value === 'all' || value === 'subscribed' || value === 'custom' || value === 'review') filter.value = value
@@ -120,6 +122,7 @@ function replaceProduct(updated: Product) {
 }
 
 async function subscribe(item: Product) {
+  if (updatingId.value || checkingId.value) return
   updatingId.value = item.id
   error.value = ''
   try {
@@ -134,7 +137,7 @@ async function subscribe(item: Product) {
 }
 
 async function setEnabled(item: Product, event: Event) {
-  if (!item.subscription) return
+  if (updatingId.value || checkingId.value || !item.subscription) return
   const enabled = (event.target as HTMLInputElement).checked
   updatingId.value = item.id
   try {
@@ -150,7 +153,7 @@ async function setEnabled(item: Product, event: Event) {
 }
 
 async function updatePolicy(item: Product, field: 'include_prereleases' | 'release_notifications' | 'security_notifications', event: Event) {
-  if (!item.subscription) return
+  if (updatingId.value || checkingId.value || !item.subscription) return
   const value = (event.target as HTMLInputElement).checked
   updatingId.value = item.id
   error.value = ''
@@ -167,7 +170,7 @@ async function updatePolicy(item: Product, field: 'include_prereleases' | 'relea
 }
 
 async function saveBaseline(item: Product) {
-  if (!item.subscription) return
+  if (updatingId.value || checkingId.value || !item.subscription) return
   updatingId.value = item.id
   error.value = ''
   const baseline = (baselineDrafts.value[item.id] || '').trim()
@@ -185,6 +188,7 @@ async function saveBaseline(item: Product) {
 }
 
 async function checkProduct(item: Product) {
+  if (checkingId.value || updatingId.value) return
   checkingId.value = item.id
   error.value = ''
   try {
@@ -214,6 +218,7 @@ function openEdit(item: Product) {
 }
 
 async function searchDiscover() {
+  if (discoverLoading.value) return
   const query = discoverQuery.value.trim()
   if (!query) {
     discoverError.value = 'Enter a package or repository name to search.'
@@ -228,11 +233,13 @@ async function searchDiscover() {
     const result = await apiFetch<DiscoverResponse>(`/api/v1/products/discover?q=${encodeURIComponent(query)}`)
     discoverGithub.value = result.github?.results || []
     discoverDebian.value = result.debian?.results || []
+    debianVersionDrafts.value = Object.fromEntries(discoverDebian.value.map(candidate => [candidate.name, candidate.versions?.[0]?.version || '']))
     discoverGithubError.value = result.github?.error || ''
     discoverDebianError.value = result.debian?.error || ''
   } catch (cause) {
     discoverGithub.value = []
     discoverDebian.value = []
+    debianVersionDrafts.value = {}
     discoverError.value = cause instanceof ApiError ? cause.message : 'Live product search is unavailable right now.'
   } finally {
     discoverLoading.value = false
@@ -254,9 +261,19 @@ function addGitHubCandidate(candidate: GitHubCandidate) {
   customOpen.value = true
 }
 
+function debianVersionOptions(candidate: DebianCandidate): DebianVersion[] {
+  const versions = new Map<string, DebianVersion>()
+  for (const entry of candidate.versions || []) {
+    const current = versions.get(entry.version)
+    if (current) current.suites = Array.from(new Set([...current.suites, ...entry.suites]))
+    else versions.set(entry.version, { version: entry.version, suites: [...entry.suites] })
+  }
+  return Array.from(versions.values())
+}
+
 function addDebianCandidate(candidate: DebianCandidate) {
   editingId.value = ''
-  const latest = candidate.versions?.[0]?.version || ''
+  const selected = debianVersionDrafts.value[candidate.name] || candidate.versions?.[0]?.version || ''
   form.value = {
     ...blankForm(),
     name: candidate.name,
@@ -264,13 +281,14 @@ function addDebianCandidate(candidate: DebianCandidate) {
     package_names: candidate.name,
     debian_source_package: candidate.name,
     ecosystem: 'debian',
-    baseline_version: latest
+    baseline_version: selected
   }
   formError.value = ''
   customOpen.value = true
 }
 
 async function saveProduct() {
+  if (savingProduct.value) return
   formError.value = ''
   if (!form.value.name.trim()) {
     formError.value = 'Product name is required.'
@@ -308,7 +326,7 @@ async function openReview(item: Product) {
 }
 
 async function runConfirmedAction() {
-  if (!confirmAction.value) return
+  if (confirmLoading.value || !confirmAction.value) return
   confirmLoading.value = true
   const { type, product } = confirmAction.value
   try {
@@ -374,11 +392,12 @@ onMounted(load)
               <div class="spread">
                 <div style="flex:1;min-width:0">
                   <h3 class="mono">{{ candidate.name }}</h3>
-                  <div v-if="candidate.versions?.length" class="stack-sm" style="margin-top:6px">
-                    <div v-for="entry in candidate.versions.slice(0, 6)" :key="entry.version" class="inline" style="gap:6px">
-                      <span class="mono" style="font-size:12px">{{ entry.version }}</span>
-                      <span v-for="suite in entry.suites" :key="suite" class="badge badge-neutral" style="font-size:10px;min-height:20px;padding:1px 6px">{{ suite }}</span>
-                    </div>
+                  <div v-if="candidate.versions?.length" class="field" style="margin-top:8px;max-width:520px">
+                    <label :for="`debian-version-${candidate.name}`">Debian version</label>
+                    <select :id="`debian-version-${candidate.name}`" v-model="debianVersionDrafts[candidate.name]" class="input mono">
+                      <option v-for="entry in debianVersionOptions(candidate)" :key="entry.version" :value="entry.version">{{ entry.version + (entry.suites.length ? ' · ' + entry.suites.join(', ') : '') }}</option>
+                    </select>
+                    <p class="field-hint">Quick-pick a version to prefill the baseline in the add-product form.</p>
                   </div>
                   <p v-else class="field-hint">Debian source package</p>
                 </div>
@@ -409,20 +428,20 @@ onMounted(load)
           <div class="inline product-links"><a v-if="item.homepage" :href="item.homepage" target="_blank" rel="noopener noreferrer nofollow" class="text-link">Vendor homepage <AppIcon name="external" :size="12" /></a><button v-if="item.review_count" type="button" class="text-button warning-text" @click="openReview(item)">{{ item.review_count }} low-confidence CVE match{{ item.review_count === 1 ? '' : 'es' }} to review</button></div>
         </div>
         <div class="product-actions">
-          <UButton v-if="!item.subscription?.enabled" type="button" size="sm" :loading="updatingId === item.id" @click="subscribe(item)">Subscribe</UButton>
-          <label v-else class="check-row"><input type="checkbox" :checked="item.subscription.enabled" :disabled="updatingId === item.id" @change="setEnabled(item, $event)"><span>Enabled</span></label>
-          <UButton v-if="item.subscription?.enabled" type="button" size="sm" color="neutral" variant="soft" :loading="checkingId === item.id" @click="checkProduct(item)">Check now</UButton>
-          <UButton v-if="item.custom" type="button" size="sm" color="neutral" variant="ghost" @click="openEdit(item)">Edit</UButton>
-          <UButton v-if="item.subscription" type="button" size="sm" color="neutral" variant="ghost" @click="() => { confirmAction = { type: 'unsubscribe', product: item } }">Unsubscribe</UButton>
-          <UButton v-if="item.custom" type="button" size="sm" color="error" variant="ghost" @click="() => { confirmAction = { type: 'delete', product: item } }">Delete</UButton>
+          <UButton v-if="!item.subscription?.enabled" type="button" size="sm" :loading="updatingId === item.id" :disabled="productActionPending" @click="subscribe(item)">Subscribe</UButton>
+          <label v-else class="check-row"><input type="checkbox" :checked="item.subscription.enabled" :disabled="productActionPending" @change="setEnabled(item, $event)"><span>Enabled</span></label>
+          <UButton v-if="item.subscription?.enabled" type="button" size="sm" color="neutral" variant="soft" :loading="checkingId === item.id" :disabled="productActionPending" @click="checkProduct(item)">Check now</UButton>
+          <UButton v-if="item.custom" type="button" size="sm" color="neutral" variant="ghost" :disabled="productActionPending" @click="openEdit(item)">Edit</UButton>
+          <UButton v-if="item.subscription" type="button" size="sm" color="neutral" variant="ghost" :disabled="productActionPending" @click="() => { confirmAction = { type: 'unsubscribe', product: item } }">Unsubscribe</UButton>
+          <UButton v-if="item.custom" type="button" size="sm" color="error" variant="ghost" :disabled="productActionPending" @click="() => { confirmAction = { type: 'delete', product: item } }">Delete</UButton>
         </div>
         <details v-if="item.subscription" class="policy-details">
           <summary>Subscription and notification policies</summary>
           <div class="policy-grid">
-            <div class="field policy-baseline"><label :for="`baseline-${item.id}`">Baseline version</label><div class="inline"><input :id="`baseline-${item.id}`" v-model="baselineDrafts[item.id]" type="text" class="mono" maxlength="255" placeholder="Track all releases"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" @click="saveBaseline(item)">Save</UButton></div><p class="field-hint">Only releases newer than this version appear in triage. Leave empty to track all releases.</p></div>
-            <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="updatingId === item.id" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
-            <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
-            <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="updatingId === item.id" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>
+            <div class="field policy-baseline"><label :for="`baseline-${item.id}`">Baseline version</label><div class="inline"><input :id="`baseline-${item.id}`" v-model="baselineDrafts[item.id]" type="text" class="mono" maxlength="255" placeholder="Track all releases"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveBaseline(item)">Save</UButton></div><p class="field-hint">Only releases newer than this version appear in triage. Leave empty to track all releases.</p></div>
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="productActionPending" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
+            <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>
           </div>
         </details>
       </article>
@@ -431,7 +450,7 @@ onMounted(load)
     <UModal v-model:open="customOpen" :close="false" :ui="{ content: 'max-w-3xl overflow-y-auto' }">
       <template #content>
         <form class="panel modal-panel" @submit.prevent="saveProduct">
-          <div class="spread"><div><h2>{{ editingId ? 'Edit custom product' : 'Add custom product' }}</h2><p>Private to your account. Provide only the source data you need.</p></div><button type="button" class="icon-button" aria-label="Close custom product form" @click="customOpen = false"><AppIcon name="x" :size="18" /></button></div>
+          <div class="spread"><div><h2>{{ editingId ? 'Edit custom product' : 'Add custom product' }}</h2><p>Private to your account. Provide only the source data you need.</p></div><button type="button" class="icon-button" aria-label="Close custom product form" :disabled="savingProduct" @click="customOpen = false"><AppIcon name="x" :size="18" /></button></div>
           <div class="form-grid">
             <div class="field"><label for="product-name">Name *</label><input id="product-name" v-model="form.name" maxlength="120" required></div>
             <div class="field"><label for="product-vendor">Vendor</label><input id="product-vendor" v-model="form.vendor" maxlength="120"></div>
@@ -445,10 +464,10 @@ onMounted(load)
             <div v-if="!editingId" class="field form-grid-full"><label for="product-baseline">Baseline version</label><input id="product-baseline" v-model="form.baseline_version" class="mono" maxlength="255" placeholder="e.g. 1.2.3"><p class="field-hint">Only releases newer than this version appear in triage. Pre-filled with the latest release when known; leave empty to track all releases.</p></div>
             <div class="field form-grid-full"><label for="product-cpe">CPE match data</label><input id="product-cpe" v-model="form.cpe" class="mono" maxlength="1000"></div>
             <div class="field form-grid-full"><label for="product-purl">PURL match data</label><input id="product-purl" v-model="form.purl" class="mono" maxlength="1000"></div>
-            <div class="field form-grid-full"><label for="product-cves">Explicit CVE mappings</label><textarea id="product-cves" v-model="form.cve_ids" class="mono" placeholder="CVE-2025-0001, CVE-2025-0002" /><p class="field-hint">Comma-separated, up to 100. Keyword-only NVD matches remain low confidence.</p></div>
+            <div class="field form-grid-full"><label for="product-cves">Explicit CVE mappings</label><textarea id="product-cves" v-model="form.cve_ids" class="mono" placeholder="CVE-2025-0001, CVE-2025-0002" /><p class="field-hint">Comma-separated, up to 100 explicit identifiers.</p></div>
           </div>
           <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
-          <div class="inline modal-actions"><UButton type="submit" :loading="savingProduct">{{ editingId ? 'Save custom product' : 'Create and subscribe' }}</UButton><UButton type="button" color="neutral" variant="ghost" @click="() => { customOpen = false }">Cancel</UButton></div>
+          <div class="inline modal-actions"><UButton type="submit" :loading="savingProduct">{{ editingId ? 'Save custom product' : 'Create and subscribe' }}</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="savingProduct" @click="() => { customOpen = false }">Cancel</UButton></div>
         </form>
       </template>
     </UModal>
@@ -468,13 +487,13 @@ onMounted(load)
       </template>
     </USlideover>
 
-    <UModal :open="confirmAction !== null" :close="false" @update:open="value => { if (!value) confirmAction = null }">
+    <UModal :open="confirmAction !== null" :close="false" @update:open="value => { if (!value && !confirmLoading) confirmAction = null }">
       <template #content>
         <div v-if="confirmAction" class="panel modal-panel modal-small">
           <span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span>
           <h2>{{ confirmAction.type === 'delete' ? 'Delete custom product?' : 'Remove subscription?' }}</h2>
           <p>{{ confirmAction.type === 'delete' ? `${confirmAction.product.name} and its private matching data, updates, and decision history will be removed. Imported packages become unmatched.` : `${confirmAction.product.name} will no longer receive new queue entries or notifications. Existing decisions are not deleted.` }}</p>
-          <div class="inline modal-actions"><UButton type="button" :color="confirmAction.type === 'delete' ? 'error' : 'primary'" :loading="confirmLoading" @click="runConfirmedAction">{{ confirmAction.type === 'delete' ? 'Delete product' : 'Remove subscription' }}</UButton><UButton type="button" color="neutral" variant="ghost" @click="() => { confirmAction = null }">Cancel</UButton></div>
+          <div class="inline modal-actions"><UButton type="button" :color="confirmAction.type === 'delete' ? 'error' : 'primary'" :loading="confirmLoading" @click="runConfirmedAction">{{ confirmAction.type === 'delete' ? 'Delete product' : 'Remove subscription' }}</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="confirmLoading" @click="() => { confirmAction = null }">Cancel</UButton></div>
         </div>
       </template>
     </UModal>

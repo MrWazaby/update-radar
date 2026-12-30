@@ -24,16 +24,16 @@ func TestSchedulerRecordsSuccessWithoutNewItems(t *testing.T) {
 
 func TestSchedulerFailureRetainsLastSuccess(t *testing.T) {
 	calls := 0
-	scheduler := NewScheduler([]Job{{Name: "nvd", MaxAttempts: 2, Run: func(context.Context) error {
+	scheduler := NewScheduler([]Job{{Name: "debian", MaxAttempts: 2, Run: func(context.Context) error {
 		calls++
 		if calls == 1 {
 			return nil
 		}
 		return errors.New("mock failure")
 	}}})
-	_ = scheduler.RunNow(context.Background(), "nvd")
+	_ = scheduler.RunNow(context.Background(), "debian")
 	first := scheduler.Health()[0].LastSuccess
-	if err := scheduler.RunNow(context.Background(), "nvd"); err == nil {
+	if err := scheduler.RunNow(context.Background(), "debian"); err == nil {
 		t.Fatal("expected failure")
 	}
 	health := scheduler.Health()[0]

@@ -73,6 +73,7 @@ async function load() {
 }
 
 async function saveDecision() {
+  if (saving.value) return
   decisionError.value = ''
   if (decisionStatus.value === 'wont_do' && !note.value.trim()) {
     decisionError.value = 'Add a reason before accepting the risk.'
@@ -99,6 +100,7 @@ async function saveDecision() {
 }
 
 async function runAnalysis() {
+  if (analysisLoading.value) return
   analysisLoading.value = true
   analysisError.value = ''
   try {
@@ -138,6 +140,7 @@ function loadQuestionOptions() {
 }
 
 async function askQuestion() {
+  if (questionLoading.value) return
   const question = questionText.value.trim()
   if (!question) return
   questionLoading.value = true

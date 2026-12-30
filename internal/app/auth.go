@@ -153,7 +153,6 @@ func (s *Server) handlePasswordChange(e *core.RequestEvent) error {
 func (s *Server) handleIntegrations(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{
 		"github_token_configured":      s.Config.GitHubToken != "",
-		"nvd_key_configured":           s.Config.NVDApiKey != "",
 		"mistral_configured":           s.Config.MistralAPIKey != "",
 		"mistral_model":                s.Config.MistralModel,
 		"openai_configured":            s.Config.OpenAIAPIKey != "",

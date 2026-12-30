@@ -25,7 +25,7 @@ internal/app/                   PocketBase bootstrap, authorization, routes, ing
 internal/analysis/              OpenAI-compatible AI client, minimal input, advisory schema and cache keys
 internal/inventory/             strict JSON validation, matching, embedded offline script
 internal/notify/                AES-256-GCM, redaction, SSRF controls, Ntfy/Gotify delivery
-internal/sources/               GitHub, NVD, Debian, retries and scheduler
+internal/sources/               GitHub, Debian, retries and scheduler
 internal/updates/               statuses, deduplication, severity and applicability rules
 internal/version/               semantic and Debian version comparison
 frontend/                       Nuxt SPA, components, types, utilities and Vitest tests
@@ -121,9 +121,6 @@ Flags override the corresponding environment defaults. Durations use Go syntax s
 | `UPDATE_RADAR_TRUSTED_PROXIES` / `--trusted-proxies` | Comma-separated proxy IPs/CIDRs allowed to supply forwarding headers | Empty; forwarding headers ignored |
 | `GITHUB_TOKEN` | Optional server-side GitHub token | Empty; public API limits apply |
 | `GITHUB_API_URL` | GitHub REST base URL, primarily for tests | `https://api.github.com` |
-| `NVD_API_KEY` | Optional server-side NVD key | Empty |
-| `NVD_API_URL` | NVD CVE 2.0 endpoint, primarily for tests | Official NVD endpoint |
-| `UPDATE_RADAR_NVD_REQUEST_DELAY` | Delay between NVD pages | 6s without a key, 600ms with one |
 | `DEBIAN_TRACKER_URL` | Debian JSON export, primarily for tests | Official Debian Security Tracker export |
 | `MISTRAL_API_KEY` | Optional server-wide Mistral key (default AI provider) | Empty; Mistral analysis unavailable |
 | `MISTRAL_MODEL` | Mistral model name | `mistral-small-latest` |
@@ -134,7 +131,6 @@ Flags override the corresponding environment defaults. Durations use Go syntax s
 | `ALLOW_PRIVATE_NOTIFICATION_TARGETS` | Explicitly allow private/loopback receivers | `false`; metadata addresses always blocked |
 | `UPDATE_RADAR_DISABLE_SCHEDULER` | Disable all background source and digest jobs | `false` |
 | `UPDATE_RADAR_GITHUB_INTERVAL` | GitHub polling interval | `15m` |
-| `UPDATE_RADAR_NVD_INTERVAL` | NVD polling interval | `6h` |
 | `UPDATE_RADAR_DEBIAN_INTERVAL` | Debian polling interval | `6h` |
 | `UPDATE_RADAR_DIGEST_INTERVAL` | Optional digest interval | `24h` |
 | `UPDATE_RADAR_SUPERUSER_EMAIL` / `--email` | Superuser email for the `superuser` command | Empty |
@@ -231,13 +227,15 @@ There is no automatic purge job. The effective retention policy is:
 | AI preferences and custom API keys | Retained until user deletion; custom keys are encrypted and write-only |
 | Source health | Last success is preserved across failed attempts; states remain until explicit operator cleanup |
 
+Upgrading from an NVD-enabled version runs a one-time migration that removes legacy NVD vulnerabilities, mappings, source states, and NVD-only updates. Merged updates retain their GitHub or Debian evidence and user decisions, with dedupe keys and severity recomputed from the remaining records; stale AI-derived records on affected updates are invalidated.
+
 Operators should encrypt `pb_data` and its backups, restrict filesystem access, and define an external backup/deletion schedule appropriate to their organization.
 
 ## Verification
 
 Local verification completed on 2026-12-21:
 
-- `go test ./...` passed, including mocked GitHub, NVD, Debian, Mistral, Ntfy, and Gotify integration tests; cross-user denial; import preview/confirmation/deduplication/replacement; CSRF and rate limits; secret non-disclosure; Mistral unavailability; and Debian last-known-good retention.
+- `go test ./...` passed, including mocked GitHub, Debian, Mistral, Ntfy, and Gotify integration tests; cross-user denial; import preview/confirmation/deduplication/replacement; CSRF and rate limits; secret non-disclosure; Mistral unavailability; and Debian last-known-good retention.
 - `npm run typecheck` passed with strict TypeScript checks.
 - `npm test` passed: 5 files, 14 tests.
 - Static Nuxt generation and CSP script/data externalization passed.
@@ -250,12 +248,13 @@ Local verification completed on 2026-12-21:
 
 Additional verification on 2026-12-30:
 
-- PR #10: `bash scripts/build.sh` passed with 6 frontend test files and 17 tests. Live source smoke checks parsed 540 nginx CVEs from NVD and returned `nginx` first from Debian with closer name matches ranked ahead of unrelated modules.
+- PR #10: `bash scripts/build.sh` passed with 6 frontend test files and 17 tests. Live Debian source smoke checks returned `nginx` first with closer name matches ranked ahead of unrelated modules.
 - PR #11: `bash scripts/build.sh` passed with 7 frontend test files and 16 tests. Mocked Conversations tests covered the default chat-completions path, opt-in `web_search`, `store: false`, citation validation and persistence, and unsupported-provider rejection. No live Mistral request was made.
 - Combined PR #10 and #11: `bash scripts/build.sh` passed with 8 frontend test files and 19 tests, all Go tests, static SPA generation, both binary architectures, and checksum verification.
 - White-page regression fix: disabled Nuxt's entry import map and added a build guard against inline scripts. The guard rejected the 0.0.8 output; the fixed binary passed `bash scripts/build.sh`, clean-binary smoke, and mobile Chromium registration, dashboard, navigation, and settings-route checks with no console or page errors.
+- Source and UI remediation: `bash scripts/build.sh` and clean-binary smoke passed. The approximately 106 MB live Debian export parsed 317,515 release findings, and the NVD cleanup migration passed relational and idempotency fixtures. Light, dark, and 390px Chromium flows covered keyboard Debian version quick-pick, persisted baselines, delayed actions, and duplicate-submit prevention with no console errors or overflow. Rendered button contrast passed at every audited state; the lowest measured ratios were 5.37:1 in light mode and 7.06:1 in dark mode.
 
-The CI workflow repeats these checks and uploads both binaries plus `SHA256SUMS`. The separate tag workflow reruns the same workflow, verifies checksums, generates release notes, and creates a GitHub Release with `contents: write` granted only to the release job. No live GitHub, NVD, Debian, Mistral, Ntfy, or Gotify service is used in tests.
+The CI workflow repeats these checks and uploads both binaries plus `SHA256SUMS`. The separate tag workflow reruns the same workflow, verifies checksums, generates release notes, and creates a GitHub Release with `contents: write` granted only to the release job. No live GitHub, Debian, Mistral, Ntfy, or Gotify service is used in tests.
 
 ## Remaining limitations
 
@@ -263,4 +262,3 @@ The CI workflow repeats these checks and uploads both binaries plus `SHA256SUMS`
 - `npm audit` reports 0 high and 0 critical advisories, with 23 moderate advisories remaining in the Nuxt 3/Nuxt UI 2 and legacy build-tool chains. The app uses static SPA output, not the affected Nuxt server runtime or `UAuthForm`, but the build-chain advisories are not claimed to be resolved. Framework-major upgrades require a separate migration and review.
 - The installed `impeccable` launcher and `design-taste-frontend` checker scripts were unavailable, so their official automated gate could not run. The Operate craft floor, design-board comparison, responsive Chromium captures, DOM overflow checks, network audit, and axe scans were completed instead; this is not reported as an official `GATE: PASS`.
 - Source availability and rate limits depend on the deployment’s network and optional credentials. Failures are shown with last-known-good data rather than hidden.
-- Low-confidence keyword CVE matches remain review items, not confirmed applicability. Confirmed mappings should use CPE, PURL, vendor/product data, or explicit product CVE mappings.

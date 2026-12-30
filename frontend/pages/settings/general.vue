@@ -72,6 +72,7 @@ async function loadAIPrefs() {
 }
 
 async function saveAIPrefs() {
+  if (aiSaving.value) return
   aiSaving.value = true
   aiError.value = ''
   try {
@@ -104,6 +105,7 @@ const passwordError = ref('')
 const passwordSaving = ref(false)
 
 async function changePassword() {
+  if (passwordSaving.value) return
   passwordError.value = ''
   if (newPassword.value.length < 12) {
     passwordError.value = 'The new password must contain at least 12 characters.'

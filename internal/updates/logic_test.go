@@ -20,24 +20,24 @@ func TestValidateTransition(t *testing.T) {
 }
 
 func TestDedupeKeyUsesStableIdentifiersAndMergesHighConfidenceSecurity(t *testing.T) {
-	nvd, err := DedupeKey("product", "security", "3.0.16-1", "nvd", "CVE-2026-0001", "high")
+	first, err := DedupeKey("product", "security", "3.0.16-1", "debian", "CVE-2026-0001", "high")
 	if err != nil {
 		t.Fatal(err)
 	}
-	debian, err := DedupeKey("product", "security", "3.0.16-1", "debian", "CVE-2026-0001", "high")
+	second, err := DedupeKey("product", "security", "3.0.16-1", "other", "CVE-2026-0001", "high")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nvd != debian {
-		t.Fatalf("high-confidence evidence did not merge: %q != %q", nvd, debian)
+	if first != second {
+		t.Fatalf("high-confidence evidence did not merge: %q != %q", first, second)
 	}
-	low, _ := DedupeKey("product", "security", "3.0.16-1", "nvd", "CVE-2026-0001", "low")
-	if low == nvd {
+	low, _ := DedupeKey("product", "security", "3.0.16-1", "other", "CVE-2026-0001", "low")
+	if low == first {
 		t.Fatal("uncertain match was silently merged")
 	}
-	first, _ := DedupeKey("product", "release", "1.0.0", "github", "123", "high")
-	second, _ := DedupeKey("product", "release", "renamed-title", "github", "123", "high")
-	if first != second {
+	releaseFirst, _ := DedupeKey("product", "release", "1.0.0", "github", "123", "high")
+	releaseSecond, _ := DedupeKey("product", "release", "renamed-title", "github", "123", "high")
+	if releaseFirst != releaseSecond {
 		t.Fatal("release dedupe depends on a title instead of a stable source ID")
 	}
 }

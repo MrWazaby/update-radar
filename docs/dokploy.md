@@ -24,8 +24,8 @@ Consequences for deployment:
   [Dokploy installed](https://docs.dokploy.com).
 - A domain (for example `radar.example.com`) with an **A record pointing to
   your VPS IP**.
-- Ports 80/443 open inbound; outbound 443 open (the app polls GitHub, NVD, and
-  the Debian security tracker).
+- Ports 80/443 open inbound; outbound 443 open (the app polls GitHub and the
+  Debian security tracker).
 
 ## Option A — Deploy the prebuilt image (recommended)
 
@@ -70,7 +70,6 @@ In **Environment**, add:
 | `UPDATE_RADAR_EXTERNAL_URL` | `https://radar.example.com` | Exact public origin used for same-origin/CSRF checks. Must match the domain exactly: `https`, no trailing slash |
 | `UPDATE_RADAR_TRUSTED_PROXIES` | `172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | Lets the app trust `X-Forwarded-*` headers coming from Traefik on Docker networks |
 | `GITHUB_TOKEN` | *(optional)* | Raises GitHub API rate limits for release polling |
-| `NVD_API_KEY` | *(optional)* | Raises NVD rate limits (also drops the request delay from 6 s to 600 ms) |
 | `MISTRAL_API_KEY` | *(optional)* | Enables the opt-in AI advisory assessment feature (default provider) |
 | `OPENAI_API_KEY` | *(optional)* | Lets users pick OpenAI as their AI provider in Settings → Preferences |
 
@@ -175,5 +174,5 @@ off-server.
 | Data gone after redeploy | Volume not mounted at `/data`, or `UPDATE_RADAR_DATA_DIR` does not point inside it |
 | Permission denied on `/data` | Volume was created before the image defined ownership; recreate the volume |
 | Image pull fails with 403/401 | Package is private; add GHCR credentials or make the package public |
-| Sources show stale/failed data | Outbound 443 blocked, or DNS issues; optionally add `GITHUB_TOKEN` / `NVD_API_KEY` |
+| Sources show stale/failed data | Outbound 443 blocked, or DNS issues; optionally add `GITHUB_TOKEN` for GitHub rate limits |
 | Option B build fails at the frontend step | Builder needs ~4 GB RAM; upgrade the VPS or add swap |
