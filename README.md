@@ -253,6 +253,7 @@ Additional verification on 2026-12-30:
 - PR #10: `bash scripts/build.sh` passed with 6 frontend test files and 17 tests. Live source smoke checks parsed 540 nginx CVEs from NVD and returned `nginx` first from Debian with closer name matches ranked ahead of unrelated modules.
 - PR #11: `bash scripts/build.sh` passed with 7 frontend test files and 16 tests. Mocked Conversations tests covered the default chat-completions path, opt-in `web_search`, `store: false`, citation validation and persistence, and unsupported-provider rejection. No live Mistral request was made.
 - Combined PR #10 and #11: `bash scripts/build.sh` passed with 8 frontend test files and 19 tests, all Go tests, static SPA generation, both binary architectures, and checksum verification.
+- White-page regression fix: disabled Nuxt's entry import map and added a build guard against inline scripts. The guard rejected the 0.0.8 output; the fixed binary passed `bash scripts/build.sh`, clean-binary smoke, and mobile Chromium registration, dashboard, navigation, and settings-route checks with no console or page errors.
 
 The CI workflow repeats these checks and uploads both binaries plus `SHA256SUMS`. The separate tag workflow reruns the same workflow, verifies checksums, generates release notes, and creates a GitHub Release with `contents: write` granted only to the release job. No live GitHub, NVD, Debian, Mistral, Ntfy, or Gotify service is used in tests.
 
