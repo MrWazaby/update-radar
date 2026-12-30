@@ -91,16 +91,14 @@ func runServer(options options) error {
 		Version:        version,
 		TrustedProxies: splitList(options.trustedProxies), EncryptionKey: os.Getenv("APP_ENCRYPTION_KEY"),
 		GitHubToken: os.Getenv("GITHUB_TOKEN"), GitHubBaseURL: os.Getenv("GITHUB_API_URL"),
-		NVDApiKey: os.Getenv("NVD_API_KEY"), NVDBaseURL: os.Getenv("NVD_API_URL"), DebianBaseURL: os.Getenv("DEBIAN_TRACKER_URL"), DebianSearchBaseURL: os.Getenv("DEBIAN_SOURCES_URL"),
+		DebianBaseURL: os.Getenv("DEBIAN_TRACKER_URL"), DebianSearchBaseURL: os.Getenv("DEBIAN_SOURCES_URL"),
 		MistralAPIKey: os.Getenv("MISTRAL_API_KEY"), MistralModel: os.Getenv("MISTRAL_MODEL"), MistralBaseURL: os.Getenv("MISTRAL_BASE_URL"), MistralConversationsURL: os.Getenv("MISTRAL_CONVERSATIONS_URL"),
 		OpenAIAPIKey: os.Getenv("OPENAI_API_KEY"), OpenAIBaseURL: os.Getenv("OPENAI_BASE_URL"),
 		AllowPrivateNotificationTargets: envBool("ALLOW_PRIVATE_NOTIFICATION_TARGETS", false),
 		DisableScheduler:                envBool("UPDATE_RADAR_DISABLE_SCHEDULER", false),
 		GitHubInterval:                  envDuration("UPDATE_RADAR_GITHUB_INTERVAL", 15*time.Minute),
-		NVDInterval:                     envDuration("UPDATE_RADAR_NVD_INTERVAL", 6*time.Hour),
 		DebianInterval:                  envDuration("UPDATE_RADAR_DEBIAN_INTERVAL", 6*time.Hour),
 		DigestInterval:                  envDuration("UPDATE_RADAR_DIGEST_INTERVAL", 24*time.Hour),
-		NVDRequestDelay:                 envDuration("UPDATE_RADAR_NVD_REQUEST_DELAY", 0),
 	}
 	server, err := radar.New(config, web)
 	if err != nil {

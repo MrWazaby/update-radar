@@ -42,7 +42,7 @@ func newTestEnvironment(t *testing.T, configure func(*Config)) *testEnvironment 
 	t.Helper()
 	config := Config{
 		DataDir: t.TempDir(), EncryptionKey: base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901")),
-		DisableScheduler: true, NVDRequestDelay: time.Millisecond, AllowPrivateNotificationTargets: true,
+		DisableScheduler: true, AllowPrivateNotificationTargets: true,
 		MistralModel: "test-model",
 	}
 	if configure != nil {
@@ -160,11 +160,6 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 		fmt.Fprint(writer, `[{"id":123,"tag_name":"3.0.16-1","name":"OpenSSL 3.0.16","body":"Security fixes","html_url":"https://example.com/release","published_at":"2026-01-02T00:00:00Z","prerelease":false,"draft":false}]`)
 	}))
 	defer github.Close()
-	nvd := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		writer.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(writer, `{"totalResults":1,"vulnerabilities":[{"cve":{"id":"CVE-2026-0001","published":"2026-01-01T00:00:00Z","lastModified":"2026-01-02T00:00:00Z","descriptions":[{"lang":"en","value":"Mock OpenSSL vulnerability"}],"metrics":{"cvssMetricV31":[{"cvssData":{"version":"3.1","vectorString":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H","baseScore":9.8,"baseSeverity":"CRITICAL"}}]},"references":[{"url":"https://example.com/cve"}],"configurations":[{"nodes":[{"operator":"OR","cpeMatch":[{"vulnerable":true,"criteria":"cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*","versionEndExcluding":"3.0.16-1"}]}]}]}}]}`)
-	}))
-	defer nvd.Close()
 	debian := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		writer.Header().Set("Last-Modified", "Fri, 02 Jan 2026 03:04:05 GMT")
@@ -199,7 +194,6 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 
 	environment := newTestEnvironment(t, func(config *Config) {
 		config.GitHubBaseURL = github.URL
-		config.NVDBaseURL = nvd.URL
 		config.DebianBaseURL = debian.URL
 		config.MistralBaseURL = mistral.URL
 		config.MistralAPIKey = "mistral-test-key"
@@ -298,9 +292,6 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 	if err := environment.server.ingestGitHub(context.Background(), productID); err != nil {
 		t.Fatal(err)
 	}
-	if err := environment.server.ingestNVD(context.Background(), productID); err != nil {
-		t.Fatal(err)
-	}
 	if err := environment.server.ingestDebian(context.Background(), productID); err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +323,7 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 	for _, update := range queue.Updates {
 		if update.Kind == "security" {
 			securityID = update.ID
-			if update.Severity != "critical" || len(update.Evidence) < 3 {
+			if update.Severity != "high" || len(update.Evidence) != 2 {
 				t.Fatalf("security evidence was not merged: %#v", update)
 			}
 			if len(update.Inventory) == 0 || !update.Inventory[0].Affected || update.Inventory[0].Status != "affected" {
@@ -353,7 +344,7 @@ func TestEndToEndWithMockedServices(t *testing.T) {
 		Vulnerabilities []any `json:"vulnerabilities"`
 	}
 	decodeResponse(t, response, &detail)
-	if len(detail.Debian) != 2 || len(detail.Vulnerabilities) != 2 {
+	if len(detail.Debian) != 2 || len(detail.Vulnerabilities) != 1 {
 		t.Fatalf("detail evidence missing: %s", response.Body)
 	}
 

@@ -50,7 +50,6 @@ func (s *Server) handleManualChecks(e *core.RequestEvent) error {
 			run  func(context.Context, string) error
 		}{
 			{"github", s.ingestGitHub},
-			{"nvd", s.ingestNVD},
 			{"debian", s.ingestDebian},
 		}
 		type sourceOutcome struct {

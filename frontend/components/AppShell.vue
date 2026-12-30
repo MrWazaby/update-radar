@@ -4,6 +4,7 @@ import { apiFetch } from '~/composables/useApi'
 const route = useRoute()
 const auth = useAuth()
 const mobileOpen = ref(false)
+const loggingOut = ref(false)
 const meta = ref<{ version: string; repository: string }>({ version: '', repository: 'https://github.com/MrWazaby/update-radar' })
 
 const navigation = [
@@ -21,6 +22,16 @@ function active(item: { to: string; exact: boolean }) {
 }
 
 watch(() => route.fullPath, () => { mobileOpen.value = false })
+
+async function signOut() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await auth.logout()
+  } finally {
+    loggingOut.value = false
+  }
+}
 
 onMounted(async () => {
   try {
@@ -50,8 +61,9 @@ onMounted(async () => {
       <div class="app-header-group">
         <span class="brand-sub desktop-only">UTC storage · manual server snapshots</span>
         <span class="brand-sub desktop-only break-anywhere">{{ auth.user.value?.email }}</span>
-        <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" @click="auth.logout">
-          <AppIcon name="logout" :size="18" />
+        <button type="button" class="icon-button" :aria-label="loggingOut ? 'Signing out' : 'Sign out'" :title="loggingOut ? 'Signing out' : 'Sign out'" :disabled="loggingOut" :aria-busy="loggingOut" @click="signOut">
+          <UIcon v-if="loggingOut" name="i-heroicons-arrow-path" class="animate-spin" style="width: 18px; height: 18px" aria-hidden="true" />
+          <AppIcon v-else name="logout" :size="18" />
         </button>
       </div>
     </header>

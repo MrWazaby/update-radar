@@ -36,8 +36,6 @@ type Config struct {
 	EncryptionKey                   string
 	GitHubToken                     string
 	GitHubBaseURL                   string
-	NVDApiKey                       string
-	NVDBaseURL                      string
 	DebianBaseURL                   string
 	DebianSearchBaseURL             string
 	MistralAPIKey                   string
@@ -49,10 +47,8 @@ type Config struct {
 	AllowPrivateNotificationTargets bool
 	DisableScheduler                bool
 	GitHubInterval                  time.Duration
-	NVDInterval                     time.Duration
 	DebianInterval                  time.Duration
 	DigestInterval                  time.Duration
-	NVDRequestDelay                 time.Duration
 }
 
 type Server struct {
@@ -61,7 +57,6 @@ type Server struct {
 	WebFS     fs.FS
 	Box       *notify.SecretBox
 	GitHub    *sources.GitHubClient
-	NVD       *sources.NVDClient
 	Debian    *sources.DebianClient
 	Scheduler *sources.Scheduler
 	Limiter   *RateLimiter
@@ -105,7 +100,6 @@ func NewWithApp(app core.App, config Config, webFS fs.FS) (*Server, error) {
 		Box:     box,
 		Limiter: NewRateLimiter(),
 		GitHub:  &sources.GitHubClient{BaseURL: config.GitHubBaseURL, Token: config.GitHubToken},
-		NVD:     &sources.NVDClient{BaseURL: config.NVDBaseURL, APIKey: config.NVDApiKey, PageDelay: config.NVDRequestDelay},
 		Debian:  &sources.DebianClient{BaseURL: config.DebianBaseURL, SearchBaseURL: config.DebianSearchBaseURL},
 	}
 	if err := server.parseTrustedProxies(config.TrustedProxies); err != nil {
@@ -113,7 +107,6 @@ func NewWithApp(app core.App, config Config, webFS fs.FS) (*Server, error) {
 	}
 	server.Scheduler = sources.NewScheduler([]sources.Job{
 		{Name: "github", Interval: config.GitHubInterval, Jitter: 2 * time.Minute, MaxAttempts: 2, Run: server.runGitHubSource},
-		{Name: "nvd", Interval: config.NVDInterval, Jitter: 30 * time.Minute, MaxAttempts: 2, Run: server.runNVDSource},
 		{Name: "debian", Interval: config.DebianInterval, Jitter: 30 * time.Minute, MaxAttempts: 2, Run: server.runDebianSource},
 		{Name: "digest", Interval: config.DigestInterval, Jitter: 15 * time.Minute, MaxAttempts: 1, Run: server.runDigest},
 	})
@@ -139,9 +132,6 @@ func setDefaults(config *Config) {
 	if config.GitHubInterval <= 0 {
 		config.GitHubInterval = 15 * time.Minute
 	}
-	if config.NVDInterval <= 0 {
-		config.NVDInterval = 6 * time.Hour
-	}
 	if config.DebianInterval <= 0 {
 		config.DebianInterval = 6 * time.Hour
 	}
@@ -150,13 +140,6 @@ func setDefaults(config *Config) {
 	}
 	if config.MistralModel == "" {
 		config.MistralModel = "mistral-small-latest"
-	}
-	if config.NVDRequestDelay <= 0 {
-		if config.NVDApiKey != "" {
-			config.NVDRequestDelay = 600 * time.Millisecond
-		} else {
-			config.NVDRequestDelay = 6 * time.Second
-		}
 	}
 }
 
@@ -273,12 +256,6 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 func (s *Server) runGitHubSource(ctx context.Context) error {
 	err := s.ingestGitHub(ctx, "")
 	s.recordSchedulerResult("github", err)
-	return err
-}
-
-func (s *Server) runNVDSource(ctx context.Context) error {
-	err := s.ingestNVD(ctx, "")
-	s.recordSchedulerResult("nvd", err)
 	return err
 }
 

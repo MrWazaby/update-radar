@@ -50,10 +50,10 @@ var (
 )
 
 func (DebianJSONParser) Parse(reader io.Reader, sourceURL string, sourceTime time.Time) ([]DebianFinding, error) {
-	decoder := json.NewDecoder(io.LimitReader(reader, 100<<20))
+	decoder := json.NewDecoder(reader)
 	var packages map[string]json.RawMessage
 	if err := decoder.Decode(&packages); err != nil {
-		return nil, &SchemaDriftError{Message: "Debian tracker export is not a package object"}
+		return nil, &SchemaDriftError{Message: fmt.Sprintf("Debian tracker export is invalid JSON: %v", err)}
 	}
 	var findings []DebianFinding
 	for sourcePackage, rawFindings := range packages {

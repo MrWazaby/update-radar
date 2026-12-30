@@ -21,6 +21,7 @@ function switchMode(value: 'login' | 'register') {
 }
 
 async function submit() {
+  if (loading.value) return
   error.value = ''
   if (!email.value.includes('@')) {
     error.value = 'Enter a valid email address.'
@@ -64,7 +65,7 @@ async function submit() {
           <p>Track software releases and security exposure without giving up human control of the work.</p>
         </div>
         <ul class="login-points">
-          <li><AppIcon name="shield" :size="17" /><span>GitHub, NVD, and Debian evidence</span></li>
+          <li><AppIcon name="shield" :size="17" /><span>GitHub and Debian security evidence</span></li>
           <li><AppIcon name="file" :size="17" /><span>Manual JSON snapshots only</span></li>
           <li><AppIcon name="check" :size="17" /><span>Mistral analysis, never automatic remediation</span></li>
         </ul>

@@ -295,7 +295,6 @@ export interface Delivery {
 
 export interface Integrations {
   github_token_configured: boolean
-  nvd_key_configured: boolean
   mistral_configured: boolean
   mistral_model: string
   openai_configured: boolean

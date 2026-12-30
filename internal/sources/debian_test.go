@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -55,6 +56,33 @@ func TestDebianParser(t *testing.T) {
 				t.Fatalf("fixed_version zero semantics or repository version confused: %#v", finding)
 			}
 		}
+	}
+}
+
+type debianSpaceReader struct{}
+
+func (debianSpaceReader) Read(buffer []byte) (int, error) {
+	for index := range buffer {
+		buffer[index] = ' '
+	}
+	return len(buffer), nil
+}
+
+func TestDebianParserAcceptsExportLargerThanFormerLimit(t *testing.T) {
+	reader := io.MultiReader(io.LimitReader(debianSpaceReader{}, 100<<20), strings.NewReader(debianFixture))
+	findings, err := (DebianJSONParser{}).Parse(reader, "https://example.com/tracker.json", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 3 {
+		t.Fatalf("expected 3 release findings, got %d", len(findings))
+	}
+}
+
+func TestDebianParserReportsInvalidJSON(t *testing.T) {
+	_, err := (DebianJSONParser{}).Parse(strings.NewReader(`{"openssl":`), "https://example.com", time.Now())
+	if err == nil || !strings.Contains(err.Error(), "invalid JSON") {
+		t.Fatalf("expected a useful JSON decoding error, got %v", err)
 	}
 }
 

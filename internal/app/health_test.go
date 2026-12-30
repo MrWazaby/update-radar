@@ -34,7 +34,6 @@ func TestLoadSourceHealthPreservesLatestPersistedState(t *testing.T) {
 	environment := newTestEnvironment(t, func(config *Config) {
 		config.DisableScheduler = false
 		config.GitHubInterval = time.Hour
-		config.NVDInterval = time.Hour
 		config.DebianInterval = time.Hour
 		config.DigestInterval = time.Hour
 	})

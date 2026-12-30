@@ -18,6 +18,7 @@ const testingId = ref('')
 const updatingId = ref('')
 const deleteChannel = ref<NotificationChannel | null>(null)
 const deleting = ref(false)
+const channelActionPending = computed(() => Boolean(updatingId.value || testingId.value))
 
 interface ChannelForm {
   name: string
@@ -77,6 +78,7 @@ function openEdit(channel: NotificationChannel) {
 }
 
 async function saveChannel() {
+  if (saving.value) return
   formError.value = ''
   if (!form.value.name.trim() || !form.value.server_url.trim()) {
     formError.value = 'Channel name and server URL are required.'
@@ -106,6 +108,7 @@ async function saveChannel() {
 }
 
 async function setEnabled(channel: NotificationChannel, event: Event) {
+  if (updatingId.value || testingId.value) return
   const enabled = (event.target as HTMLInputElement).checked
   updatingId.value = channel.id
   error.value = ''
@@ -122,6 +125,7 @@ async function setEnabled(channel: NotificationChannel, event: Event) {
 }
 
 async function testChannel(channel: NotificationChannel) {
+  if (testingId.value || updatingId.value) return
   testingId.value = channel.id
   error.value = ''
   try {
@@ -137,7 +141,7 @@ async function testChannel(channel: NotificationChannel) {
 }
 
 async function confirmDelete() {
-  if (!deleteChannel.value) return
+  if (deleting.value || !deleteChannel.value) return
   deleting.value = true
   try {
     await apiFetch(`/api/v1/notifications/channels/${deleteChannel.value.id}`, { method: 'DELETE' })
@@ -172,10 +176,10 @@ onMounted(() => { load(); loadIntegrations() })
           <div class="channel-row">
             <span class="section-icon"><AppIcon name="bell" :size="19" /></span>
             <div><div class="inline"><h3>{{ channel.name }}</h3><span class="badge badge-neutral">{{ channel.type === 'ntfy' ? 'Ntfy' : 'Gotify' }}</span><span class="badge" :class="channel.enabled ? 'badge-healthy' : 'badge-disabled'">{{ channel.enabled ? 'Enabled' : 'Disabled' }}</span></div><p class="mono break-anywhere">{{ channel.server_url }}<template v-if="channel.destination"> / {{ channel.destination }}</template></p><p>Priority {{ channel.priority }} · Secret {{ channel.secret_configured ? 'configured (write-only)' : 'not configured' }}<template v-if="channel.tags"> · Tags {{ channel.tags }}</template><template v-if="channel.markdown"> · Markdown</template></p></div>
-            <label class="check-row"><input type="checkbox" :checked="channel.enabled" :disabled="updatingId === channel.id" @change="setEnabled(channel, $event)"><span>Enabled</span></label>
+            <label class="check-row"><input type="checkbox" :checked="channel.enabled" :disabled="channelActionPending" @change="setEnabled(channel, $event)"><span>Enabled</span></label>
           </div>
           <div class="inline channel-policies" aria-label="Event policies"><span class="record-label">Events:</span><span class="badge" :class="channel.event_policies.release ? 'badge-healthy' : 'badge-neutral'">Releases {{ channel.event_policies.release ? 'on' : 'off' }}</span><span class="badge" :class="channel.event_policies.security ? 'badge-healthy' : 'badge-neutral'">Security {{ channel.event_policies.security ? 'on' : 'off' }}</span><span class="badge" :class="channel.event_policies.digest ? 'badge-healthy' : 'badge-neutral'">Digest {{ channel.event_policies.digest ? 'on' : 'off' }}</span></div>
-          <div class="inline"><UButton type="button" size="sm" variant="soft" :loading="testingId === channel.id" @click="testChannel(channel)">Send test</UButton><UButton type="button" size="sm" color="neutral" variant="ghost" @click="openEdit(channel)">Edit</UButton><UButton type="button" size="sm" color="error" variant="ghost" @click="() => { deleteChannel = channel }">Delete</UButton></div>
+          <div class="inline"><UButton type="button" size="sm" variant="soft" :loading="testingId === channel.id" :disabled="channelActionPending" @click="testChannel(channel)">Send test</UButton><UButton type="button" size="sm" color="neutral" variant="ghost" :disabled="channelActionPending" @click="openEdit(channel)">Edit</UButton><UButton type="button" size="sm" color="error" variant="ghost" :disabled="channelActionPending" @click="() => { deleteChannel = channel }">Delete</UButton></div>
         </article>
       </div>
     </section>
@@ -193,7 +197,7 @@ onMounted(() => { load(); loadIntegrations() })
     <UModal v-model:open="channelOpen" :close="false" :ui="{ content: 'max-w-3xl overflow-y-auto' }">
       <template #content>
         <form class="panel modal-panel" @submit.prevent="saveChannel">
-          <div class="spread"><div><h2>{{ editingId ? 'Edit notification channel' : 'Add notification channel' }}</h2><p>Validate the receiver and send a test after saving.</p></div><button type="button" class="icon-button" aria-label="Close channel form" @click="channelOpen = false"><AppIcon name="x" :size="18" /></button></div>
+          <div class="spread"><div><h2>{{ editingId ? 'Edit notification channel' : 'Add notification channel' }}</h2><p>Validate the receiver and send a test after saving.</p></div><button type="button" class="icon-button" aria-label="Close channel form" :disabled="saving" @click="channelOpen = false"><AppIcon name="x" :size="18" /></button></div>
           <div class="form-grid">
             <div class="field"><label for="channel-name">Name *</label><input id="channel-name" v-model="form.name" maxlength="120" required></div>
             <div class="field"><label for="channel-type">Type</label><select id="channel-type" v-model="form.type" class="input"><option value="ntfy">Ntfy</option><option value="gotify">Gotify</option></select></div>
@@ -208,14 +212,14 @@ onMounted(() => { load(); loadIntegrations() })
             <div class="field form-grid-full"><label class="check-row"><input v-model="form.enabled" type="checkbox"><span>Enable this channel<small>Disabled channels do not receive event notifications. Send test explicitly tests the receiver.</small></span></label></div>
           </div>
           <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
-          <div class="inline modal-actions"><UButton type="submit" :loading="saving">{{ editingId ? 'Save channel' : 'Create channel' }}</UButton><UButton type="button" color="neutral" variant="ghost" @click="() => { channelOpen = false }">Cancel</UButton></div>
+          <div class="inline modal-actions"><UButton type="submit" :loading="saving">{{ editingId ? 'Save channel' : 'Create channel' }}</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="saving" @click="() => { channelOpen = false }">Cancel</UButton></div>
         </form>
       </template>
     </UModal>
 
-    <UModal :open="deleteChannel !== null" :close="false" @update:open="value => { if (!value) deleteChannel = null }">
+    <UModal :open="deleteChannel !== null" :close="false" @update:open="value => { if (!value && !deleting) deleteChannel = null }">
       <template #content>
-        <div v-if="deleteChannel" class="panel modal-panel modal-small"><span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span><h2>Delete {{ deleteChannel.name }}?</h2><p>The channel and its encrypted secret reference will be removed. Previous redacted delivery records may be removed with the channel.</p><div class="inline modal-actions"><UButton type="button" color="error" :loading="deleting" @click="confirmDelete">Delete channel</UButton><UButton type="button" color="neutral" variant="ghost" @click="() => { deleteChannel = null }">Cancel</UButton></div></div>
+        <div v-if="deleteChannel" class="panel modal-panel modal-small"><span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span><h2>Delete {{ deleteChannel.name }}?</h2><p>The channel and its encrypted secret reference will be removed. Previous redacted delivery records may be removed with the channel.</p><div class="inline modal-actions"><UButton type="button" color="error" :loading="deleting" @click="confirmDelete">Delete channel</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="deleting" @click="() => { deleteChannel = null }">Cancel</UButton></div></div>
       </template>
     </UModal>
   </div>

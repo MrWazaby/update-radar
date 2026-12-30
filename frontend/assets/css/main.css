@@ -122,7 +122,7 @@ body {
 }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
-button { color: inherit; cursor: pointer; }
+button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: 0.5; }
 a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 svg { flex: 0 0 auto; }
@@ -651,7 +651,9 @@ html.dark [data-headlessui-portal] [role="dialog"] {
 .notice strong { color: inherit; }
 button { min-height: 44px; }
 .bg-primary-500 { border-color: var(--primary) !important; background: var(--primary) !important; color: var(--on-primary) !important; }
-.hover\:bg-primary-600:hover { border-color: var(--primary-hover) !important; background: var(--primary-hover) !important; }
+.hover\:bg-primary-600:hover,
+.hover\:bg-primary\/75:hover,
+.active\:bg-primary\/75:active { border-color: var(--primary-hover) !important; background: var(--primary-hover) !important; color: var(--on-primary) !important; }
 .dark .bg-primary-500 { background: var(--primary) !important; color: var(--on-primary) !important; }
 .text-primary-500 { color: var(--primary) !important; }
 .bg-primary-50 { background: var(--primary-soft) !important; }

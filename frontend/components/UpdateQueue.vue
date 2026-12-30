@@ -54,7 +54,7 @@ function toggleAll(event: Event) {
 }
 
 async function applyBulk() {
-  if (!selected.value.length) return
+  if (bulkSaving.value || !selected.value.length) return
   if (bulkStatus.value === 'wont_do' && !bulkNote.value.trim()) {
     toast.add({ title: 'Note required', description: 'Add a reason before accepting the risk for the selected updates.', color: 'error' })
     return

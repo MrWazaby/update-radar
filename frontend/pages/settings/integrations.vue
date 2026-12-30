@@ -24,6 +24,7 @@ async function load() {
 }
 
 async function checkNow() {
+  if (checking.value) return
   checking.value = true
   checkMessage.value = ''
   try {
@@ -64,11 +65,6 @@ onMounted(load)
           <div class="section-heading"><span class="section-icon"><AppIcon name="products" :size="20" /></span><div><h2>GitHub releases</h2><p>Official REST API / pagination / drafts and prereleases / conditional requests</p></div><StateBadge kind="health" :value="source('github')?.state || 'not_configured'" /></div>
           <dl class="host-facts"><div class="host-fact"><dt>Server token</dt><dd>{{ data.github_token_configured ? 'Configured (hidden)' : 'Not set; public access' }}</dd></div><div class="host-fact"><dt>Environment</dt><dd class="mono">GITHUB_TOKEN</dd></div><div class="host-fact"><dt>Last success</dt><dd>{{ formatDate(source('github')?.last_success) }}</dd></div><div class="host-fact"><dt>Next run</dt><dd>{{ relativeTime(source('github')?.next_run) }}</dd></div></dl>
           <p class="field-hint">The token remains on the backend and is never embedded in the SPA, logs, or Mistral prompts.</p>
-        </article>
-        <article class="integration-row">
-          <div class="section-heading"><span class="section-icon"><AppIcon name="shield" :size="20" /></span><div><h2>NVD CVE API 2.0</h2><p>CVSS vectors and references / CPE, PURL, explicit, and keyword matching</p></div><StateBadge kind="health" :value="source('nvd')?.state || 'not_configured'" /></div>
-          <dl class="host-facts"><div class="host-fact"><dt>Server API key</dt><dd>{{ data.nvd_key_configured ? 'Configured (hidden)' : 'Not set; rate limited' }}</dd></div><div class="host-fact"><dt>Environment</dt><dd class="mono">NVD_API_KEY</dd></div><div class="host-fact"><dt>Last success</dt><dd>{{ formatDate(source('nvd')?.last_success) }}</dd></div><div class="host-fact"><dt>Next run</dt><dd>{{ relativeTime(source('nvd')?.next_run) }}</dd></div></dl>
-          <p class="field-hint">Keyword-only matches stay low confidence and visible for review, never confirmed applicability.</p>
         </article>
         <article class="integration-row">
           <div class="section-heading"><span class="section-icon"><AppIcon name="shield" :size="20" /></span><div><h2>Debian Security Tracker</h2><p>Official JSON export / isolated parser / fixture-based schema-drift detection</p></div><StateBadge kind="health" :value="source('debian')?.state || 'not_configured'" /></div>
