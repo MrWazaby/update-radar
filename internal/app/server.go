@@ -43,6 +43,7 @@ type Config struct {
 	MistralAPIKey                   string
 	MistralModel                    string
 	MistralBaseURL                  string
+	MistralConversationsURL         string
 	OpenAIAPIKey                    string
 	OpenAIBaseURL                   string
 	AllowPrivateNotificationTargets bool

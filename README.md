@@ -128,6 +128,7 @@ Flags override the corresponding environment defaults. Durations use Go syntax s
 | `MISTRAL_API_KEY` | Optional server-wide Mistral key (default AI provider) | Empty; Mistral analysis unavailable |
 | `MISTRAL_MODEL` | Mistral model name | `mistral-small-latest` |
 | `MISTRAL_BASE_URL` | Mistral chat-completions endpoint, primarily for tests | Official Mistral endpoint |
+| `MISTRAL_CONVERSATIONS_URL` | Mistral Conversations endpoint for opt-in web search, primarily for tests | `https://api.mistral.ai/v1/conversations` |
 | `OPENAI_API_KEY` | Optional server-wide OpenAI key; enables the OpenAI provider for all users | Empty; OpenAI provider not configurable |
 | `OPENAI_BASE_URL` | OpenAI chat-completions endpoint override, primarily for tests | `https://api.openai.com/v1/chat/completions` |
 | `ALLOW_PRIVATE_NOTIFICATION_TARGETS` | Explicitly allow private/loopback receivers | `false`; metadata addresses always blocked |
@@ -162,7 +163,7 @@ All custom routes except registration and login require authentication. Standard
 | `PATCH /api/v1/updates/{id}/state` | Reversible manual decision; Won’t do requires a note |
 | `POST /api/v1/updates/bulk-state` | Apply one decision to up to 100 selected updates; per-item errors are reported |
 | `POST /api/v1/updates/{id}/analysis` | Opt-in AI assessment or unavailable state |
-| `POST /api/v1/updates/{id}/questions` | Ask a follow-up question about an update, answered from the same evidence |
+| `POST /api/v1/updates/{id}/questions` | Ask from stored evidence or opt in to Mistral web search with citations |
 | `GET /api/v1/updates/{id}/questions` | List the current user's follow-up questions and answers |
 | `GET /api/v1/products` | Catalog visible to the current user |
 | `POST /api/v1/products` | Create a private custom product and subscribe |
@@ -187,6 +188,7 @@ PocketBase’s `/api/collections/users/auth-with-password` handles password logi
 - `migrations/1700000000_initial.go`: owner rules, hidden secret fields, indexes, and collections for products, subscriptions, releases, vulnerabilities, product-vulnerability mappings, updates, Debian findings, update-vulnerability joins, update states, status history, hosts, host packages, inventory imports, notification channels, notification deliveries, AI assessments, and source states. PocketBase supplies the built-in `users` collection.
 - `migrations/1700000002_remove_catalog.go`: removes the formerly seeded default catalog products (OpenSSL, PostgreSQL, Redis, Caddy, curl, Git, NGINX, Node.js) from existing installations; new installations start with an empty catalog and users add their own products.
 - `migrations/1700000003_subscription_baseline.go`: adds the per-subscription `baseline_version` field; release updates at or below a subscription's baseline are hidden from that user's queue, states, backfill, and release notifications.
+- `migrations/1700000006_ai_question_internet_search.go`: stores whether internet search was enabled for an AI question and its validated web citations.
 
 Internal workflow values are `to_check`, `in_progress`, `done`, and `wont_do`. Every transition is written to `status_history` in the same transaction as the decision.
 
@@ -207,11 +209,11 @@ Copy the JSON file to the browser host and select it under **Import host invento
 
 - Owner-scoped PocketBase rules and custom-route authorization are enforced on the server.
 - API writes use same-origin bearer requests. Cookie-authenticated writes also require `X-Update-Radar: 1`.
-- Sign-in, registration, imports, manual checks, analysis, and notification tests are rate limited.
+- Sign-in, registration, imports, manual checks, AI analysis/questions, and notification tests are rate limited.
 - CSP, frame denial, `nosniff`, referrer policy, and HSTS when TLS is enabled are set by the backend.
 - Notification secrets are write-only and encrypted with AES-256-GCM. Credentialed URLs, tokens, response bodies, and sensitive errors are redacted.
 - Notification destinations are resolved and checked both before sending and while dialing. Redirects are restricted. Cloud metadata endpoints remain blocked even when private receivers are explicitly allowed.
-- AI calls are backend-only and triggered manually per update from the triage detail. Minimal evidence, structured-output validation, bounded retries, and input-hash caching are used. Model output cannot alter severity, applicability, or workflow state.
+- AI calls are backend-only and triggered manually per update from the triage detail. Minimal evidence, structured-output validation, bounded retries, and input-hash caching are used. Model output cannot alter severity, applicability, or workflow state. **Ask AI to search the internet** is a separate per-question opt-in available only with the server-wide Mistral provider. It uses the Conversations API with `store: false`; search queries can contain the question and update context, and returned HTTP(S) citations are validated and retained with the answer.
 - Each user chooses their AI provider and model in **Settings → Preferences**. Mistral is the default and uses the server-wide `MISTRAL_API_KEY`. OpenAI requires the server-wide `OPENAI_API_KEY`. A custom OpenAI-compatible endpoint (Ollama, LM Studio, LiteLLM, vLLM, …) uses a per-user base URL and an optional per-user API key stored encrypted. Providers without a server key are shown as not configured and rejected on save.
 
 There is no automatic purge job. The effective retention policy is:
@@ -245,6 +247,11 @@ Local verification completed on 2026-12-21:
 - Clean-binary smoke passed with an empty environment and nonexistent `PATH`: migrations, SPA fallback, security headers, registration/login, and authenticated script download all worked.
 - Both architectures built as static ELF binaries and passed SHA-256 verification. Two consecutive builds were byte-identical.
 - Chromium 141 review covered real registration/login and mocked evidence at 1440, 1024, 820, 768, 390, and 320 pixels, light/dark themes, mobile slideover, mobile forms, unavailable analysis, and required Won’t do notes. Axe reported zero WCAG A/AA violations on the scanned routes. There were no external requests, CSP errors, page errors, unnamed controls, or document/element overflow; the only console error was the intentional mocked Mistral 503. The skip link was first in tab order with a visible 3px outline.
+
+Additional verification on 2026-12-30:
+
+- `bash scripts/build.sh` passed, including strict type checking, 7 frontend test files with 16 tests, all Go tests, static SPA generation, both binary architectures, and checksum verification.
+- Mocked Conversations tests covered the default chat-completions path, opt-in `web_search`, `store: false`, citation validation and persistence, and unsupported-provider rejection. No live Mistral request was made.
 
 The CI workflow repeats these checks and uploads both binaries plus `SHA256SUMS`. The separate tag workflow reruns the same workflow, verifies checksums, generates release notes, and creates a GitHub Release with `contents: write` granted only to the release job. No live GitHub, NVD, Debian, Mistral, Ntfy, or Gotify service is used in tests.
 

@@ -422,6 +422,11 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: 0
 .ai-qa-item { padding: 12px; border: 1px solid var(--ai-border); border-radius: 8px; background: var(--surface); }
 .ai-qa-question { margin: 0 0 6px; color: var(--ink); font-size: 13px; }
 .ai-qa-answer { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+.ai-sources { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--ai-border); font-size: 12px; }
+.ai-sources > strong { color: var(--ink); }
+.ai-source-list { margin: 6px 0 0; padding-left: 18px; }
+.ai-source-list li { margin-top: 4px; }
+.ai-source-list a { color: var(--primary); }
 .decision-panel { position: sticky; top: 88px; align-self: start; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .decision-panel h2 { margin-bottom: 5px; font-size: 16px; }
 .decision-panel > p { margin-bottom: 16px; color: var(--muted); font-size: 12px; }

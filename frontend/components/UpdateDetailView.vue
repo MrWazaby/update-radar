@@ -3,12 +3,25 @@ import type { Assessment, UpdateDetailResponse, UpdateStatus } from '~/types/rad
 import { apiFetch, ApiError } from '~/composables/useApi'
 import { formatDate, statusLabel, statusOptions } from '~/utils/format'
 
+interface AIReference {
+  title: string
+  url: string
+  source?: string
+}
+
 interface AIQuestion {
   id: string
   question: string
   answer: string
   model: string
   timestamp: string
+  internet_search: boolean
+  references: AIReference[]
+}
+
+interface AIPreferences {
+  ai_provider: string
+  server_provider_configured: boolean
 }
 
 const props = withDefaults(defineProps<{ updateId: string; inSlideover?: boolean }>(), { inSlideover: false })
@@ -30,6 +43,13 @@ const questionLoading = ref(false)
 const questionError = ref('')
 const questions = ref<AIQuestion[]>([])
 const questionsLoaded = ref(false)
+const searchInternet = ref(false)
+const aiPreferences = ref<AIPreferences | null>(null)
+const canSearchInternet = computed(() => {
+  const preferences = aiPreferences.value
+  if (!preferences?.server_provider_configured) return false
+  return (preferences.ai_provider || 'mistral') === 'mistral'
+})
 
 const statusDescriptions: Record<UpdateStatus, string> = {
   to_check: 'Evidence needs review',
@@ -104,6 +124,19 @@ async function loadQuestions() {
   }
 }
 
+async function loadAIPreferences() {
+  try {
+    aiPreferences.value = await apiFetch<AIPreferences>('/api/v1/preferences')
+  } catch {
+    aiPreferences.value = null
+  }
+}
+
+function loadQuestionOptions() {
+  loadQuestions()
+  loadAIPreferences()
+}
+
 async function askQuestion() {
   const question = questionText.value.trim()
   if (!question) return
@@ -112,10 +145,11 @@ async function askQuestion() {
   try {
     const result = await apiFetch<AIQuestion>(`/api/v1/updates/${props.updateId}/questions`, {
       method: 'POST',
-      body: { question }
+      body: { question, search_internet: searchInternet.value }
     })
     questions.value.push(result)
     questionText.value = ''
+    searchInternet.value = false
     questionsLoaded.value = true
   } catch (cause) {
     questionError.value = cause instanceof ApiError ? cause.message : 'The AI assistant is unavailable. Deterministic evidence is still available.'
@@ -124,11 +158,14 @@ async function askQuestion() {
   }
 }
 
+onMounted(loadAIPreferences)
+
 watch(() => props.updateId, () => {
   questions.value = []
   questionsLoaded.value = false
   questionText.value = ''
   questionError.value = ''
+  searchInternet.value = false
   load()
 }, { immediate: true })
 </script>
@@ -269,25 +306,35 @@ watch(() => props.updateId, () => {
             <section v-if="detail.assessment" class="evidence-block ai-block">
               <div class="evidence-head">
                 <span class="evidence-icon"><AppIcon name="code" :size="18" /></span>
-                <div><h3>Ask about this update</h3><p>Follow-up questions answered from the same evidence</p></div>
+                <div><h3>Ask about this update</h3><p>Follow-up questions answered from stored evidence or optional web sources</p></div>
               </div>
               <div class="evidence-body">
                 <div v-if="questions.length" class="stack-sm" style="margin-bottom:14px">
                   <div v-for="item in questions" :key="item.id" class="ai-qa-item">
                     <p class="ai-qa-question"><strong>Q:</strong> {{ item.question }}</p>
                     <p class="ai-qa-answer">{{ item.answer }}</p>
-                    <p class="mono" style="font-size:11px;margin-top:4px">{{ item.model }} / {{ formatDate(item.timestamp) }}</p>
+                    <div v-if="item.references?.length" class="ai-sources">
+                      <strong>Web sources</strong>
+                      <ul class="ai-source-list">
+                        <li v-for="reference in item.references" :key="reference.url"><a :href="reference.url" target="_blank" rel="noopener noreferrer nofollow">{{ reference.title || reference.url }}</a><span v-if="reference.source" class="muted"> · {{ reference.source }}</span></li>
+                      </ul>
+                    </div>
+                    <p class="mono" style="font-size:11px;margin-top:4px">{{ item.model }} / {{ formatDate(item.timestamp) }} <span v-if="item.internet_search" class="badge badge-ai">Internet search enabled</span></p>
                   </div>
                 </div>
+                <label v-if="canSearchInternet" class="check-row" :class="{ selected: searchInternet }" for="ai-search-internet" style="margin-bottom:12px">
+                  <input id="ai-search-internet" v-model="searchInternet" type="checkbox" :disabled="questionLoading">
+                  <span>Ask AI to search the internet<small>Allow Mistral to send search queries with your question and update context. Web citations appear when returned.</small></span>
+                </label>
                 <form class="inline" style="align-items:flex-start" @submit.prevent="askQuestion">
                   <div class="field" style="flex:1;margin:0">
                     <label for="ai-question" class="sr-only">Ask a question about this update</label>
-                    <textarea id="ai-question" v-model="questionText" maxlength="2000" placeholder="e.g. Does this CVE affect Debian bookworm?" rows="2" style="min-height:60px" @focus="loadQuestions" />
+                    <textarea id="ai-question" v-model="questionText" maxlength="2000" placeholder="e.g. Does this CVE affect Debian bookworm?" rows="2" style="min-height:60px" @focus="loadQuestionOptions" />
                   </div>
                   <UButton type="submit" color="purple" variant="soft" :loading="questionLoading" :disabled="!questionText.trim()" style="margin-top:2px">Ask</UButton>
                 </form>
                 <div v-if="questionError" class="notice notice-warning" role="alert" style="margin-top:10px"><AppIcon name="alert" :size="16" /><p>{{ questionError }}</p></div>
-                <p class="advisory-note">Answers use only the evidence on this page. They cannot change severity, applicability, or workflow status.</p>
+                <p class="advisory-note">Answers use the evidence on this page and, only when selected, internet sources. They cannot change severity, applicability, or workflow status.</p>
               </div>
             </section>
           </div>

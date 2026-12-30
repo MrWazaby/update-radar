@@ -212,7 +212,7 @@ func (s *Server) rateLimit(e *core.RequestEvent) error {
 		limit, key = 6, s.rateKey(e, key)
 	case path == "/api/v1/products/discover":
 		limit, key = 10, s.rateKey(e, key)
-	case strings.HasSuffix(path, "/analysis"):
+	case strings.HasSuffix(path, "/analysis") || (e.Request.Method == http.MethodPost && strings.HasSuffix(path, "/questions")):
 		limit, key = 12, s.rateKey(e, key)
 	case strings.HasSuffix(path, "/test"):
 		limit, key = 6, s.rateKey(e, key)

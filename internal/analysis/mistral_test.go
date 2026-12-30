@@ -3,8 +3,10 @@ package analysis
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +40,76 @@ func TestMistralStructuredOutputAndMinimalInput(t *testing.T) {
 	serialized, _ := json.Marshal(requestBody)
 	if string(serialized) == "" || contains(string(serialized), "test-key") {
 		t.Fatal("credential leaked into prompt payload")
+	}
+}
+
+func TestMistralAskWithWebSearch(t *testing.T) {
+	var requestBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer test-key" {
+			t.Error("missing server-side authorization")
+		}
+		if err := json.NewDecoder(request.Body).Decode(&requestBody); err != nil {
+			t.Error(err)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"outputs":[{"type":"message.output","role":"assistant","content":[{"type":"text","text":"Current answer "},{"type":"tool_reference","tool":"web_search","title":"Vendor advisory","url":"https://example.com/advisory","source":"brave"},{"type":"tool_reference","tool":"web_search","title":"Invalid","url":"javascript:alert(1)"},{"type":"text","text":"with citation."}]}]}`)
+	}))
+	defer server.Close()
+	client := MistralClient{APIKey: "test-key", Model: "test-model", ConversationsURL: server.URL, HTTPClient: server.Client(), MaxAttempts: 1}
+	answer, err := client.AskWithWebSearch(context.Background(), QuestionInput{Question: "What is current?", Product: "OpenSSL", Context: "Version 3.0", Assessment: "Review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Text != "Current answer with citation." || len(answer.References) != 1 || answer.References[0].URL != "https://example.com/advisory" {
+		t.Fatalf("unexpected web answer: %#v", answer)
+	}
+	if requestBody["store"] != false || requestBody["tools"] == nil || !strings.Contains(fmt.Sprint(requestBody["inputs"]), "What is current?") || !strings.Contains(fmt.Sprint(requestBody["instructions"]), "web_search") {
+		t.Fatalf("unexpected conversations request: %#v", requestBody)
+	}
+	serialized, _ := json.Marshal(requestBody)
+	if contains(string(serialized), "test-key") {
+		t.Fatal("credential leaked into conversations payload")
+	}
+}
+
+func TestMistralAskDoesNotEnableWebSearch(t *testing.T) {
+	var requestBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if err := json.NewDecoder(request.Body).Decode(&requestBody); err != nil {
+			t.Error(err)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"choices":[{"message":{"content":"Evidence-only answer."}}]}`)
+	}))
+	defer server.Close()
+	client := MistralClient{APIKey: "test-key", Model: "test-model", BaseURL: server.URL, HTTPClient: server.Client(), MaxAttempts: 1}
+	answer, err := client.Ask(context.Background(), QuestionInput{Question: "Use the evidence."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer != "Evidence-only answer." || requestBody["tools"] != nil {
+		t.Fatalf("default question changed: %q %#v", answer, requestBody)
+	}
+}
+
+func TestQuestionReferenceValidation(t *testing.T) {
+	if _, ok := newQuestionReference("Invalid", "javascript:alert(1)", ""); ok {
+		t.Fatal("accepted a non-HTTP citation")
+	}
+	if _, ok := newQuestionReference("Invalid", "https://example.com/"+strings.Repeat("a", 2000), ""); ok {
+		t.Fatal("accepted an oversized citation URL")
+	}
+	reference, ok := newQuestionReference("", "https://example.com/advisory", "brave")
+	if !ok || reference.Title != "example.com" {
+		t.Fatalf("expected a host fallback title: %#v", reference)
+	}
+}
+
+func TestMistralWebSearchRequiresServerKey(t *testing.T) {
+	client := MistralClient{AllowEmptyKey: true}
+	if _, err := client.AskWithWebSearch(context.Background(), QuestionInput{Question: "Search"}); err == nil {
+		t.Fatal("expected web search to reject a key-less custom provider")
 	}
 }
 

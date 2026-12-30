@@ -9,19 +9,22 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type MistralClient struct {
-	APIKey        string
-	Model         string
-	BaseURL       string
-	HTTPClient    *http.Client
-	MaxAttempts   int
-	AllowEmptyKey bool
-	Sleep         func(context.Context, time.Duration) error
+	APIKey           string
+	Model            string
+	BaseURL          string
+	ConversationsURL string
+	HTTPClient       *http.Client
+	MaxAttempts      int
+	AllowEmptyKey    bool
+	Sleep            func(context.Context, time.Duration) error
 }
 
 type UnavailableError struct {
@@ -35,6 +38,17 @@ type QuestionInput struct {
 	Product    string `json:"product"`
 	Context    string `json:"context"`
 	Assessment string `json:"assessment"`
+}
+
+type QuestionReference struct {
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+	Source string `json:"source,omitempty"`
+}
+
+type QuestionAnswer struct {
+	Text       string              `json:"text"`
+	References []QuestionReference `json:"references"`
 }
 
 func (c *MistralClient) Ask(ctx context.Context, input QuestionInput) (string, error) {
@@ -139,6 +153,198 @@ func (c *MistralClient) attemptAsk(ctx context.Context, client *http.Client, bas
 		answer = answer[:4000]
 	}
 	return answer, 0, nil
+}
+
+func (c *MistralClient) AskWithWebSearch(ctx context.Context, input QuestionInput) (*QuestionAnswer, error) {
+	if strings.TrimSpace(c.APIKey) == "" {
+		return nil, &UnavailableError{Message: "Mistral web search is not configured"}
+	}
+	model := c.Model
+	if model == "" {
+		model = "mistral-small-latest"
+	}
+	baseURL := c.ConversationsURL
+	if baseURL == "" {
+		baseURL = "https://api.mistral.ai/v1/conversations"
+	}
+	client := c.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	question := strings.TrimSpace(input.Question)
+	if question == "" || len(question) > 2000 {
+		return nil, errors.New("question must contain 1 to 2000 characters")
+	}
+	payload := map[string]any{
+		"model":        model,
+		"instructions": "You are a maintenance assistant for Update Radar. Answer using the supplied update evidence and prior assessment. When current or external information is needed, use web_search and cite the returned sources. Be concise and factual. Never infer host exposure, change severity, or change workflow status. If the evidence does not support an answer, say so. Do not include secrets or private hostnames in search queries.",
+		"inputs":       fmt.Sprintf("Product: %s\n\nEvidence context:\n%s\n\nPrior assessment:\n%s\n\nQuestion: %s", input.Product, input.Context, input.Assessment, question),
+		"tools":        []map[string]string{{"type": "web_search"}},
+		"store":        false,
+		"stream":       false,
+		"completion_args": map[string]any{
+			"temperature": 0,
+			"max_tokens":  1024,
+		},
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	attempts := c.MaxAttempts
+	if attempts <= 0 {
+		attempts = 3
+	}
+	var lastError error
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			delay := time.Duration(1<<attempt) * 250 * time.Millisecond
+			delay += time.Duration(rand.IntN(200)) * time.Millisecond
+			if err := c.sleep(ctx, delay); err != nil {
+				return nil, err
+			}
+		}
+		answer, retryAfter, err := c.attemptWebSearch(ctx, client, baseURL, body)
+		if err == nil {
+			return answer, nil
+		}
+		lastError = err
+		var statusError *responseStatusError
+		if errors.As(err, &statusError) && statusError.status != http.StatusTooManyRequests && statusError.status < 500 {
+			return nil, err
+		}
+		if retryAfter > 0 {
+			if err := c.sleep(ctx, retryAfter); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return nil, &UnavailableError{Message: fmt.Sprintf("Mistral web search is unavailable: %v", lastError)}
+}
+
+func (c *MistralClient) attemptWebSearch(ctx context.Context, client *http.Client, baseURL string, body []byte) (*QuestionAnswer, time.Duration, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	request.Header.Set("Authorization", "Bearer "+c.APIKey)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return nil, parseRetryAfter(response.Header.Get("Retry-After")), &responseStatusError{status: response.StatusCode}
+	}
+	var envelope struct {
+		Outputs []struct {
+			Type    string          `json:"type"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"outputs"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&envelope); err != nil {
+		return nil, 0, errors.New("invalid Mistral conversation envelope")
+	}
+	answerParts := make([]string, 0, len(envelope.Outputs))
+	references := make([]QuestionReference, 0)
+	seenReferences := map[string]bool{}
+	for _, output := range envelope.Outputs {
+		if output.Type != "message.output" || output.Role != "assistant" {
+			continue
+		}
+		text, outputReferences, err := parseConversationContent(output.Content)
+		if err != nil {
+			return nil, 0, err
+		}
+		if strings.TrimSpace(text) != "" {
+			answerParts = append(answerParts, text)
+		}
+		for _, reference := range outputReferences {
+			if seenReferences[reference.URL] {
+				continue
+			}
+			seenReferences[reference.URL] = true
+			if len(references) < 10 {
+				references = append(references, reference)
+			}
+		}
+	}
+	answer := strings.TrimSpace(strings.Join(answerParts, "\n"))
+	if answer == "" {
+		return nil, 0, errors.New("empty Mistral conversation response")
+	}
+	return &QuestionAnswer{Text: truncateConversationText(answer, 4000), References: references}, 0, nil
+}
+
+func parseConversationContent(raw json.RawMessage) (string, []QuestionReference, error) {
+	var plain string
+	if err := json.Unmarshal(raw, &plain); err == nil {
+		return plain, []QuestionReference{}, nil
+	}
+	var chunks []struct {
+		Type   string `json:"type"`
+		Text   string `json:"text"`
+		Tool   string `json:"tool"`
+		Title  string `json:"title"`
+		URL    string `json:"url"`
+		Source string `json:"source"`
+	}
+	if err := json.Unmarshal(raw, &chunks); err != nil {
+		return "", nil, errors.New("invalid Mistral conversation content")
+	}
+	var text strings.Builder
+	references := make([]QuestionReference, 0)
+	for _, chunk := range chunks {
+		if chunk.Type == "text" {
+			text.WriteString(chunk.Text)
+			continue
+		}
+		if chunk.Type != "tool_reference" || chunk.Tool != "web_search" && chunk.Tool != "web_search_premium" {
+			continue
+		}
+		reference, ok := newQuestionReference(chunk.Title, chunk.URL, chunk.Source)
+		if ok {
+			references = append(references, reference)
+		}
+	}
+	return text.String(), references, nil
+}
+
+func newQuestionReference(title, rawURL, source string) (QuestionReference, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.User != nil || parsed.Host == "" || parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return QuestionReference{}, false
+	}
+	normalizedURL := parsed.String()
+	if len(normalizedURL) > 2000 {
+		return QuestionReference{}, false
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = parsed.Host
+	}
+	return QuestionReference{
+		Title:  truncateConversationText(title, 300),
+		URL:    normalizedURL,
+		Source: truncateConversationText(strings.TrimSpace(source), 100),
+	}, true
+}
+
+func truncateConversationText(value string, maximum int) string {
+	if len(value) <= maximum {
+		return value
+	}
+	if maximum <= 0 {
+		return ""
+	}
+	for maximum > 0 && !utf8.RuneStart(value[maximum]) {
+		maximum--
+	}
+	return value[:maximum]
 }
 
 func (c *MistralClient) Assess(ctx context.Context, input Input) (*Assessment, error) {
