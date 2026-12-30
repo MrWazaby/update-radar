@@ -79,7 +79,10 @@ AI analysis is opt-in per user. Each user chooses their provider and model in
 (requires `OPENAI_API_KEY`), or a custom OpenAI-compatible endpoint (Ollama,
 LM Studio, LiteLLM, vLLM) with a per-user URL and optional encrypted API key.
 Users can also ask follow-up questions about an update after running an
-analysis; answers use only the evidence shown on the update page.
+analysis. Answers use the evidence shown on the update page by default. With
+the server-wide Mistral provider, **Ask AI to search the internet** can be
+selected per question; search queries can include the question and update
+context, and returned citations are shown with the answer.
 
 Do **not** set `UPDATE_RADAR_TLS_CERT` / `UPDATE_RADAR_TLS_KEY` — Traefik
 terminates TLS for you.

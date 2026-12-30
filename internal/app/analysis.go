@@ -2,6 +2,7 @@ package app
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -108,10 +109,11 @@ func (s *Server) aiClientFor(userID, provider, model, baseURL string) (*analysis
 		model = s.Config.MistralModel
 	}
 	return &analysis.MistralClient{
-		APIKey:        apiKey,
-		Model:         model,
-		BaseURL:       baseURL,
-		AllowEmptyKey: allowEmptyKey,
+		APIKey:           apiKey,
+		Model:            model,
+		BaseURL:          baseURL,
+		ConversationsURL: s.Config.MistralConversationsURL,
+		AllowEmptyKey:    allowEmptyKey,
 	}, nil
 }
 
@@ -129,7 +131,8 @@ func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
 		return e.ForbiddenError("Enable the product subscription before asking questions.", nil)
 	}
 	var body struct {
-		Question string `json:"question"`
+		Question       string `json:"question"`
+		SearchInternet bool   `json:"search_internet"`
 	}
 	if err := e.BindBody(&body); err != nil {
 		return e.BadRequestError("Invalid question.", nil)
@@ -168,6 +171,9 @@ func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
 			assessment.GetString("rationale"), assessment.GetString("recommended_action"))
 	}
 	provider, model, baseURL := s.getUserAIConfig(e.Auth.Id)
+	if body.SearchInternet && provider != "mistral" {
+		return e.BadRequestError("Internet search is available only with the Mistral provider.", nil)
+	}
 	client, err := s.aiClientFor(e.Auth.Id, provider, model, baseURL)
 	if err != nil {
 		return e.JSON(http.StatusServiceUnavailable, map[string]any{
@@ -176,12 +182,20 @@ func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
 			"status":  http.StatusServiceUnavailable,
 		})
 	}
-	answer, err := client.Ask(e.Request.Context(), analysis.QuestionInput{
+	questionInput := analysis.QuestionInput{
 		Question:   question,
 		Product:    product.GetString("name"),
 		Context:    strings.Join(contextParts, "\n"),
 		Assessment: assessmentText,
-	})
+	}
+	var answer *analysis.QuestionAnswer
+	if body.SearchInternet {
+		answer, err = client.AskWithWebSearch(e.Request.Context(), questionInput)
+	} else {
+		var text string
+		text, err = client.Ask(e.Request.Context(), questionInput)
+		answer = &analysis.QuestionAnswer{Text: text, References: []analysis.QuestionReference{}}
+	}
 	if err != nil {
 		return e.JSON(http.StatusServiceUnavailable, map[string]any{
 			"message": "AI assistant is unavailable. Deterministic evidence is still available.",
@@ -193,19 +207,15 @@ func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
 	record.Set("user", e.Auth.Id)
 	record.Set("update", update.Id)
 	record.Set("question", question)
-	record.Set("answer", answer)
+	record.Set("answer", answer.Text)
 	record.Set("model", model)
+	record.Set("internet_search", body.SearchInternet)
+	record.Set("references", answer.References)
 	record.Set("timestamp", mustDateTime(time.Now().UTC()))
 	if err := s.App.Save(record); err != nil {
 		return s.internalError(e, err)
 	}
-	return e.JSON(http.StatusCreated, map[string]any{
-		"id":        record.Id,
-		"question":  question,
-		"answer":    answer,
-		"model":     model,
-		"timestamp": formatDate(record, "timestamp"),
-	})
+	return e.JSON(http.StatusCreated, questionDTO(record))
 }
 
 func (s *Server) handleListQuestions(e *core.RequestEvent) error {
@@ -222,15 +232,33 @@ func (s *Server) handleListQuestions(e *core.RequestEvent) error {
 	}
 	result := make([]map[string]any, 0, len(questions))
 	for _, record := range questions {
-		result = append(result, map[string]any{
-			"id":        record.Id,
-			"question":  record.GetString("question"),
-			"answer":    record.GetString("answer"),
-			"model":     record.GetString("model"),
-			"timestamp": formatDate(record, "timestamp"),
-		})
+		result = append(result, questionDTO(record))
 	}
 	return e.JSON(http.StatusOK, map[string]any{"questions": result})
+}
+
+func questionDTO(record *core.Record) map[string]any {
+	return map[string]any{
+		"id":              record.Id,
+		"question":        record.GetString("question"),
+		"answer":          record.GetString("answer"),
+		"model":           record.GetString("model"),
+		"internet_search": record.GetBool("internet_search"),
+		"references":      questionReferences(record),
+		"timestamp":       formatDate(record, "timestamp"),
+	}
+}
+
+func questionReferences(record *core.Record) []analysis.QuestionReference {
+	references := make([]analysis.QuestionReference, 0)
+	encoded, err := json.Marshal(exportedField(record, "references"))
+	if err != nil {
+		return references
+	}
+	if err := json.Unmarshal(encoded, &references); err != nil || references == nil {
+		return make([]analysis.QuestionReference, 0)
+	}
+	return references
 }
 
 func (s *Server) analysisInput(update, product *core.Record) analysis.Input {

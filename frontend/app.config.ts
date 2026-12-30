@@ -37,7 +37,8 @@ export default defineAppConfig({
       base: 'bg-[var(--surface)] text-[var(--ink)] overflow-y-auto'
     },
     notification: {
-      base: 'bg-[var(--surface)] text-[var(--ink)] ring-1 ring-[var(--line)]',
+      background: 'bg-[var(--surface)] text-[var(--ink)]',
+      ring: 'ring-1 ring-[var(--line)]',
       title: 'text-[var(--ink)]',
       description: 'text-[var(--muted)]'
     }

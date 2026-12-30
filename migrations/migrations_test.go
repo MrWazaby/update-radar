@@ -56,6 +56,15 @@ func TestMigrationsCreateSchema(t *testing.T) {
 			t.Errorf("notification field %s is not hidden", name)
 		}
 	}
+	questions, err := app.FindCollectionByNameOrId("ai_questions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"internet_search", "references"} {
+		if questions.Fields.GetByName(name) == nil {
+			t.Errorf("AI question field %s is missing", name)
+		}
+	}
 }
 
 func TestRemoveCatalogDeletesOnlySeededProducts(t *testing.T) {
