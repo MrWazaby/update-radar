@@ -1,46 +1,36 @@
 export default defineAppConfig({
   ui: {
-    primary: 'teal',
-    gray: 'slate',
-    notifications: { position: 'top-0 bottom-auto right-0' },
-    button: {
-      default: { size: 'md', color: 'primary', variant: 'solid' },
-      font: 'font-semibold',
-      rounded: 'rounded-lg',
-      padding: { md: 'px-4 py-2.5' }
+    colors: {
+      primary: 'teal',
+      neutral: 'slate'
     },
-    input: {
-      rounded: 'rounded-lg',
-      padding: { md: 'px-3 py-2.5' },
-      color: { white: { outline: 'bg-[var(--surface)] text-[var(--ink)] ring-[var(--line)] focus:ring-[var(--primary)]' } }
+    button: {
+      slots: { base: 'rounded-lg font-semibold' },
+      variants: { size: { md: { base: 'px-4 py-2.5' } } },
+      defaultVariants: { size: 'md', color: 'primary', variant: 'solid' }
     },
     select: {
-      rounded: 'rounded-lg',
-      padding: { md: 'px-3 py-2.5' },
-      color: { white: { outline: 'bg-[var(--surface)] text-[var(--ink)] ring-[var(--line)] focus:ring-[var(--primary)]' } }
+      slots: { base: 'rounded-lg', content: 'rounded-lg' },
+      defaultVariants: { size: 'md', color: 'primary', variant: 'outline' }
     },
-    textarea: {
-      rounded: 'rounded-lg',
-      padding: { md: 'px-3 py-2.5' },
-      color: { white: { outline: 'bg-[var(--surface)] text-[var(--ink)] ring-[var(--line)] focus:ring-[var(--primary)]' } }
-    },
-    alert: { rounded: 'rounded-lg', padding: 'p-4' },
-    badge: { rounded: 'rounded-full', font: 'font-semibold' },
-    card: { rounded: 'rounded-xl', ring: 'ring-1 ring-[var(--line)]', background: 'bg-[var(--surface)]', body: { padding: 'p-5' } },
     modal: {
-      overlay: { background: 'bg-black/50 dark:bg-black/70' },
-      base: 'bg-[var(--surface)] text-[var(--ink)]',
-      width: 'max-w-3xl'
+      slots: {
+        overlay: 'bg-black/50 dark:bg-black/70',
+        content: 'divide-y-0 bg-transparent p-0 shadow-none ring-0'
+      }
     },
     slideover: {
-      overlay: { background: 'bg-black/50 dark:bg-black/70' },
-      base: 'bg-[var(--surface)] text-[var(--ink)] overflow-y-auto'
+      slots: {
+        overlay: 'bg-black/50 dark:bg-black/70',
+        content: 'divide-y-0 overflow-y-auto shadow-none ring-0'
+      }
     },
-    notification: {
-      background: 'bg-[var(--surface)] text-[var(--ink)]',
-      ring: 'ring-1 ring-[var(--line)]',
-      title: 'text-[var(--ink)]',
-      description: 'text-[var(--muted)]'
+    toast: {
+      slots: {
+        root: 'bg-[var(--surface)] text-[var(--ink)] ring-1 ring-[var(--line)]',
+        title: 'text-[var(--ink)]',
+        description: 'text-[var(--muted)]'
+      }
     }
   }
 })

@@ -27,7 +27,7 @@ onMounted(load)
 <template>
   <div class="page-stack">
     <PageHeader title="Host snapshots" description="User-provided inventory snapshots only. Report generation and import times are shown; online status and live host health are never inferred.">
-      <template #actions><UButton type="button" color="gray" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><a href="#import-inventory" class="button button-primary"><AppIcon name="upload" :size="15" /> Import JSON</a></template>
+      <template #actions><UButton type="button" color="neutral" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><a href="#import-inventory" class="button button-primary"><AppIcon name="upload" :size="15" /> Import JSON</a></template>
     </PageHeader>
     <ErrorAlert v-if="error" title="Snapshots unavailable" :message="error" retry-label="Try again" @retry="load" />
     <section class="step-row" aria-label="Manual inventory workflow">

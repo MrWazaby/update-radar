@@ -88,7 +88,7 @@ async function saveDecision() {
       method: 'PATCH',
       body: { status: decisionStatus.value, note: note.value.trim() }
     })
-    toast.add({ title: 'Decision saved', description: `${statusLabel(decisionStatus.value)} recorded in history.`, color: 'green' })
+    toast.add({ title: 'Decision saved', description: `${statusLabel(decisionStatus.value)} recorded in history.`, color: 'success' })
     await load()
     emit('changed')
   } catch (cause) {
@@ -104,7 +104,7 @@ async function runAnalysis() {
   try {
     const result = await apiFetch<{ assessment: Assessment; cached: boolean }>(`/api/v1/updates/${props.updateId}/analysis`, { method: 'POST', body: {} })
     if (detail.value) detail.value.assessment = result.assessment
-    toast.add({ title: result.cached ? 'Cached analysis loaded' : 'AI analysis complete', description: 'AI analysis only. No severity or workflow state changed.', color: 'green' })
+    toast.add({ title: result.cached ? 'Cached analysis loaded' : 'AI analysis complete', description: 'AI analysis only. No severity or workflow state changed.', color: 'success' })
   } catch (cause) {
     analysisError.value = cause instanceof ApiError ? cause.message : 'AI analysis is unavailable. Deterministic evidence is still available.'
   } finally {
@@ -297,7 +297,7 @@ watch(() => props.updateId, () => {
                 <template v-else>
                   <p><strong>No analysis is stored for this update.</strong></p>
                   <p>Analysis requires the server-wide AI key and this subscription’s opt-in. Only minimal product, version, release, and security evidence is sent.</p>
-                  <UButton type="button" color="purple" variant="soft" :loading="analysisLoading" @click="runAnalysis">Run AI analysis</UButton>
+                  <UButton type="button" color="primary" variant="soft" class="ai-action" :loading="analysisLoading" @click="runAnalysis">Run AI analysis</UButton>
                 </template>
                 <div v-if="analysisError" class="notice notice-warning" role="alert"><AppIcon name="alert" :size="16" /><p>{{ analysisError }}</p></div>
                 <p class="advisory-note">AI analysis only. This output cannot change severity, applicability, or workflow status.</p>
@@ -331,7 +331,7 @@ watch(() => props.updateId, () => {
                     <label for="ai-question" class="sr-only">Ask a question about this update</label>
                     <textarea id="ai-question" v-model="questionText" maxlength="2000" placeholder="e.g. Does this CVE affect Debian bookworm?" rows="2" style="min-height:60px" @focus="loadQuestionOptions" />
                   </div>
-                  <UButton type="submit" color="purple" variant="soft" :loading="questionLoading" :disabled="!questionText.trim()" style="margin-top:2px">Ask</UButton>
+                  <UButton type="submit" color="primary" variant="soft" class="ai-action" :loading="questionLoading" :disabled="!questionText.trim()" style="margin-top:2px">Ask</UButton>
                 </form>
                 <div v-if="questionError" class="notice notice-warning" role="alert" style="margin-top:10px"><AppIcon name="alert" :size="16" /><p>{{ questionError }}</p></div>
                 <p class="advisory-note">Answers use the evidence on this page and, only when selected, internet sources. They cannot change severity, applicability, or workflow status.</p>

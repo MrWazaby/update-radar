@@ -76,32 +76,34 @@ onMounted(async () => {
         <slot />
       </main>
     </div>
-    <USlideover v-model="mobileOpen" side="left" :ui="{ width: 'max-w-xs' }">
-      <div class="panel" style="min-height: 100%; border: 0; border-radius: 0; background: var(--sidebar); color: var(--sidebar-ink)">
-        <div class="spread" style="margin-bottom: 24px">
-          <span class="brand">
-            <span class="brand-mark"><AppIcon name="radar" :size="21" /></span>
-            <span class="brand-name">Update Radar</span>
-          </span>
-          <button type="button" class="icon-button" aria-label="Close navigation" @click="mobileOpen = false">
-            <AppIcon name="x" :size="18" />
-          </button>
-        </div>
-        <nav class="nav-list" aria-label="Mobile navigation">
-          <NuxtLink v-for="item in navigation" :key="item.to" :to="item.to" class="nav-link" :aria-current="active(item) ? 'page' : undefined">
-            <AppIcon :name="item.icon" :size="18" />
-            <span>{{ item.label }}</span>
-          </NuxtLink>
-        </nav>
-        <div class="nav-footer">
-          <strong>Manual server snapshots only</strong>
-          No host agents, live telemetry, or automatic remediation.
-          <div class="nav-meta">
-            <span v-if="meta.version" class="mono">v{{ meta.version }}</span>
-            <a :href="meta.repository" target="_blank" rel="noopener noreferrer nofollow">GitHub <AppIcon name="external" :size="11" /></a>
+    <USlideover v-model:open="mobileOpen" side="left" :close="false" :ui="{ content: 'max-w-xs divide-y-0 bg-[var(--sidebar)] text-[var(--sidebar-ink)] shadow-none ring-0' }">
+      <template #content>
+        <div class="panel" style="min-height: 100%; border: 0; border-radius: 0; background: var(--sidebar); color: var(--sidebar-ink)">
+          <div class="spread" style="margin-bottom: 24px">
+            <span class="brand">
+              <span class="brand-mark"><AppIcon name="radar" :size="21" /></span>
+              <span class="brand-name">Update Radar</span>
+            </span>
+            <button type="button" class="icon-button" aria-label="Close navigation" @click="mobileOpen = false">
+              <AppIcon name="x" :size="18" />
+            </button>
+          </div>
+          <nav class="nav-list" aria-label="Mobile navigation">
+            <NuxtLink v-for="item in navigation" :key="item.to" :to="item.to" class="nav-link" :aria-current="active(item) ? 'page' : undefined">
+              <AppIcon :name="item.icon" :size="18" />
+              <span>{{ item.label }}</span>
+            </NuxtLink>
+          </nav>
+          <div class="nav-footer">
+            <strong>Manual server snapshots only</strong>
+            No host agents, live telemetry, or automatic remediation.
+            <div class="nav-meta">
+              <span v-if="meta.version" class="mono">v{{ meta.version }}</span>
+              <a :href="meta.repository" target="_blank" rel="noopener noreferrer nofollow">GitHub <AppIcon name="external" :size="11" /></a>
+            </div>
           </div>
         </div>
-      </div>
+      </template>
     </USlideover>
   </div>
 </template>

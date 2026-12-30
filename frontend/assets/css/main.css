@@ -1,6 +1,5 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "@nuxt/ui";
 
 :root {
   --canvas: #F4F6F5;
@@ -36,6 +35,42 @@
   --shadow: 0 14px 34px rgba(23, 33, 31, 0.09), 0 2px 7px rgba(23, 33, 31, 0.05);
   --sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --ui-primary: var(--primary);
+  --ui-neutral: var(--muted);
+  --ui-success: var(--done);
+  --ui-info: var(--low);
+  --ui-warning: var(--medium);
+  --ui-error: var(--critical);
+  --ui-color-primary-400: var(--primary);
+  --ui-color-primary-500: var(--primary);
+  --ui-color-primary-600: var(--primary-hover);
+  --ui-color-neutral-400: var(--muted);
+  --ui-color-neutral-500: var(--muted);
+  --ui-color-neutral-600: var(--ink);
+  --ui-color-success-400: var(--done);
+  --ui-color-success-500: var(--done);
+  --ui-color-info-400: var(--low);
+  --ui-color-info-500: var(--low);
+  --ui-color-warning-400: var(--medium);
+  --ui-color-warning-500: var(--medium);
+  --ui-color-error-400: var(--critical);
+  --ui-color-error-500: var(--critical);
+  --ui-text-dimmed: var(--muted);
+  --ui-text-muted: var(--muted);
+  --ui-text-toned: var(--ink);
+  --ui-text: var(--ink);
+  --ui-text-highlighted: var(--ink);
+  --ui-text-inverted: var(--on-primary);
+  --ui-bg: var(--surface);
+  --ui-bg-muted: var(--surface-2);
+  --ui-bg-elevated: var(--surface-2);
+  --ui-bg-accented: var(--line);
+  --ui-bg-inverted: var(--ink);
+  --ui-border: var(--line);
+  --ui-border-muted: var(--line);
+  --ui-border-accented: var(--line);
+  --ui-border-inverted: var(--ink);
+  --ui-radius: 0.5rem;
   color-scheme: light;
 }
 
@@ -630,6 +665,8 @@ button { min-height: 44px; }
 .text-purple-500 { color: var(--ai) !important; }
 .bg-purple-50 { background: var(--ai-bg) !important; }
 .border-purple-500 { border-color: var(--ai-border) !important; }
+.ai-action { color: var(--ai) !important; background: var(--ai-bg) !important; }
+.ai-action:hover { background: var(--ai-border) !important; }
 
 .login-shell { min-height: 100vh; display: grid; place-items: center; padding: 32px 20px; background: var(--canvas); }
 .login-layout { width: min(100%, 980px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 0.85fr); overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
