@@ -1,5 +1,5 @@
 import type { User } from '~/types/radar'
-import { usePocketBase } from '~/composables/usePocketBase'
+import { setAuthPersistence, usePocketBase } from '~/composables/usePocketBase'
 import { apiFetch } from '~/composables/useApi'
 
 export function useAuth() {
@@ -25,19 +25,32 @@ export function useAuth() {
     ready.value = true
   }
 
-  async function login(email: string, password: string) {
-    const result = await pb.collection('users').authWithPassword(email, password)
-    user.value = result.record as unknown as User
-    ready.value = true
-    await apiFetch('/api/v1/auth/session', { method: 'POST', body: {} })
+  async function login(email: string, password: string, remember = false) {
+    setAuthPersistence(remember)
+    try {
+      const result = await pb.collection('users').authWithPassword(email, password)
+      const session = await apiFetch<{ token?: string }>('/api/v1/auth/session', {
+        method: 'POST',
+        body: { remember }
+      })
+      if (remember) {
+        if (!session.token) throw new Error('Remembered sign-in is unavailable.')
+        pb.authStore.save(session.token, result.record)
+      }
+      user.value = result.record as unknown as User
+      ready.value = true
+    } catch (cause) {
+      clear()
+      throw cause
+    }
   }
 
-  async function register(name: string, email: string, password: string) {
+  async function register(name: string, email: string, password: string, remember = false) {
     await apiFetch('/api/v1/auth/register', {
       method: 'POST',
       body: { name, email, password, passwordConfirm: password }
     })
-    await login(email, password)
+    await login(email, password, remember)
   }
 
   async function logout() {

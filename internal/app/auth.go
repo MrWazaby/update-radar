@@ -53,6 +53,12 @@ func (s *Server) handleRegister(e *core.RequestEvent) error {
 }
 
 func (s *Server) handleSession(e *core.RequestEvent) error {
+	var body struct {
+		Remember bool `json:"remember"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError("Invalid session preference.", nil)
+	}
 	token := bearerToken(e.Request)
 	if token == "" {
 		if cookie, err := e.Request.Cookie(sessionCookie); err == nil {
@@ -62,17 +68,30 @@ func (s *Server) handleSession(e *core.RequestEvent) error {
 	if token == "" {
 		return e.UnauthorizedError("Sign in to continue.", nil)
 	}
+	maxAge := 0
+	if body.Remember {
+		rememberedToken, err := e.Auth.NewStaticAuthToken(30 * 24 * time.Hour)
+		if err != nil {
+			return s.internalError(e, err)
+		}
+		token = rememberedToken
+		maxAge = int((30 * 24 * time.Hour).Seconds())
+	}
 	secure := e.Request.TLS != nil || s.Config.TLSCert != "" || strings.HasPrefix(s.Config.ExternalURL, "https://")
 	e.SetCookie(&http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/api/v1",
-		MaxAge:   int((8 * time.Hour).Seconds()),
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 	})
-	return e.JSON(http.StatusOK, map[string]any{"ok": true})
+	result := map[string]any{"ok": true}
+	if body.Remember {
+		result["token"] = token
+	}
+	return e.JSON(http.StatusOK, result)
 }
 
 func (s *Server) handleLogout(e *core.RequestEvent) error {

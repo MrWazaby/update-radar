@@ -18,6 +18,7 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/security"
 )
 
 type reviewedImport struct {
@@ -175,6 +176,79 @@ func cookieRequest(t *testing.T, environment *testEnvironment, method, path, tok
 		t.Fatal(err)
 	}
 	return testResponse{Status: response.StatusCode, Header: response.Header, Body: content}
+}
+
+func TestRememberedSession(t *testing.T) {
+	environment := newTestEnvironment(t, nil)
+	auth := environment.registerAndLogin(t, "remember@example.com")
+
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/auth/session", auth.Token, map[string]any{"remember": false})
+	if response.Status != http.StatusOK {
+		t.Fatalf("session status %d: %s", response.Status, response.Body)
+	}
+	var payload struct {
+		Token string `json:"token"`
+	}
+	decodeResponse(t, response, &payload)
+	if payload.Token != "" {
+		t.Fatal("ordinary session returned a long-lived token")
+	}
+	cookies := (&http.Response{Header: response.Header}).Cookies()
+	var session *http.Cookie
+	for _, cookie := range cookies {
+		if cookie.Name == sessionCookie {
+			session = cookie
+		}
+	}
+	if session == nil || session.MaxAge != 0 || !session.Expires.IsZero() {
+		t.Fatal("ordinary session cookie is persistent or missing")
+	}
+
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/auth/session", auth.Token, map[string]any{"remember": true})
+	if response.Status != http.StatusOK {
+		t.Fatalf("remembered session status %d: %s", response.Status, response.Body)
+	}
+	decodeResponse(t, response, &payload)
+	if payload.Token == "" || payload.Token == auth.Token {
+		t.Fatal("remembered session did not return a new token")
+	}
+	cookies = (&http.Response{Header: response.Header}).Cookies()
+	session = nil
+	for _, cookie := range cookies {
+		if cookie.Name == sessionCookie {
+			session = cookie
+		}
+	}
+	if session == nil || session.Value != payload.Token || session.MaxAge != int((30*24*time.Hour).Seconds()) {
+		t.Fatal("remembered session cookie is missing, has the wrong token, or has the wrong lifetime")
+	}
+	claims, err := security.ParseUnverifiedJWT(payload.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiration, ok := claims["exp"].(float64)
+	if !ok {
+		t.Fatalf("remembered token has no expiration: %#v", claims)
+	}
+	remaining := time.Until(time.Unix(int64(expiration), 0))
+	if remaining < 29*24*time.Hour || remaining > 30*24*time.Hour {
+		t.Fatalf("remembered token expires in %s, want about 30 days", remaining)
+	}
+	if claims[core.TokenClaimRefreshable] != false {
+		t.Fatalf("remembered token should be static: %#v", claims)
+	}
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", payload.Token, nil)
+	if response.Status != http.StatusOK {
+		t.Fatalf("remembered token was not accepted, status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/auth/logout", payload.Token, map[string]any{})
+	if response.Status != http.StatusOK {
+		t.Fatalf("remembered logout status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", payload.Token, nil)
+	if response.Status != http.StatusUnauthorized {
+		t.Fatalf("revoked remembered token status %d, want 401", response.Status)
+	}
 }
 
 func TestCookieCSRFAndRateLimits(t *testing.T) {

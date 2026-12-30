@@ -149,7 +149,7 @@ All custom routes except registration and login require authentication. Standard
 | Method and path | Purpose |
 |---|---|
 | `POST /api/v1/auth/register` | Create an account |
-| `POST /api/v1/auth/session` | Set the HTTP-only session cookie used for browser script download |
+| `POST /api/v1/auth/session` | Set the HTTP-only session cookie and optionally issue a 30-day remembered token |
 | `POST /api/v1/auth/logout` | Revoke the current auth token and clear the cookie |
 | `GET /api/v1/scripts/update-radar-inventory.sh` | Download the embedded offline Bash script |
 | `GET /api/v1/integrations` | Source, scheduler, encryption, and AI configuration status |
@@ -181,7 +181,7 @@ All custom routes except registration and login require authentication. Standard
 | `DELETE /api/v1/notifications/channels/{id}` | Delete a channel and its dependent delivery log |
 | `POST /api/v1/notifications/channels/{id}/test` | Send a test and record a redacted result |
 
-PocketBase’s `/api/collections/users/auth-with-password` handles password login. There are no host enrollment, agent registration, host callback, live telemetry, or remediation routes.
+PocketBase’s `/api/collections/users/auth-with-password` handles password login. Ordinary sign-ins use browser session storage and a session cookie. **Keep me signed in for 30 days** is opt-in, uses local storage and a non-refreshable 30-day token, and should only be selected on a trusted device. Logout revokes the user’s token key and clears both storage locations. There are no host enrollment, agent registration, host callback, live telemetry, or remediation routes.
 
 ## Migrations
 
@@ -250,8 +250,9 @@ Local verification completed on 2026-12-21:
 
 Additional verification on 2026-12-30:
 
-- `bash scripts/build.sh` passed, including strict type checking, 7 frontend test files with 16 tests, all Go tests, static SPA generation, both binary architectures, and checksum verification.
-- Mocked Conversations tests covered the default chat-completions path, opt-in `web_search`, `store: false`, citation validation and persistence, and unsupported-provider rejection. No live Mistral request was made.
+- PR #10: `bash scripts/build.sh` passed with 6 frontend test files and 17 tests. Live source smoke checks parsed 540 nginx CVEs from NVD and returned `nginx` first from Debian with closer name matches ranked ahead of unrelated modules.
+- PR #11: `bash scripts/build.sh` passed with 7 frontend test files and 16 tests. Mocked Conversations tests covered the default chat-completions path, opt-in `web_search`, `store: false`, citation validation and persistence, and unsupported-provider rejection. No live Mistral request was made.
+- Combined PR #10 and #11: `bash scripts/build.sh` passed with 8 frontend test files and 19 tests, all Go tests, static SPA generation, both binary architectures, and checksum verification.
 
 The CI workflow repeats these checks and uploads both binaries plus `SHA256SUMS`. The separate tag workflow reruns the same workflow, verifies checksums, generates release notes, and creates a GitHub Release with `contents: write` granted only to the release job. No live GitHub, NVD, Debian, Mistral, Ntfy, or Gotify service is used in tests.
 

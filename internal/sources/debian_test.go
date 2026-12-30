@@ -104,6 +104,27 @@ func TestDebianSearchPackages(t *testing.T) {
 	}
 }
 
+func TestDebianSearchPackagesRanksRelevantNames(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		if request.URL.Path == "/api/search/nginx/" {
+			fmt.Fprint(writer, `{"query":"nginx","results":{"exact":{"name":"nginx"},"other":[{"name":"libnginx-mod-http-auth-pam"},{"name":"golang-github-nginxinc-nginx-plus-go-client"},{"name":"nginx-full"},{"name":"libnginx-mod-http-brotli"},{"name":"nginx-core"}]}}`)
+			return
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/api/src/"), "/")
+		fmt.Fprintf(writer, `{"package":%q,"versions":[{"version":"1.26.3-1","suites":["trixie"]}]}`, name)
+	}))
+	defer server.Close()
+	client := DebianClient{SearchBaseURL: server.URL + "/api/src/", HTTP: &RetryClient{Client: server.Client(), MaxAttempts: 1}}
+	candidates, err := client.SearchPackages(context.Background(), "nginx", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 3 || candidates[0].Name != "nginx" || candidates[1].Name != "nginx-core" || candidates[2].Name != "nginx-full" {
+		t.Fatalf("expected exact and prefix matches first, got %#v", candidates)
+	}
+}
+
 func TestDebianSearchPackagesNotFound(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
