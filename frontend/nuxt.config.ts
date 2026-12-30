@@ -8,7 +8,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
   typescript: { typeCheck: true },
   features: { inlineStyles: false },
-  experimental: { payloadExtraction: false },
+  experimental: { payloadExtraction: false, entryImportMap: false },
   app: {
     head: {
       htmlAttrs: { lang: 'en', 'data-type': 'software', 'data-radius': 'soft', 'data-buttons': 'solid' },

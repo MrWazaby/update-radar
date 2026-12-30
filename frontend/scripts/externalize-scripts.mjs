@@ -55,6 +55,9 @@ for (const file of await filesWithExtension(output, '.html')) {
     pending.push({ filename, content: source })
     return executable ? `<script${attributes} src="/_nuxt/static-scripts/${filename}"></script>` : `<script src="/_nuxt/static-scripts/${filename}"></script>`
   })
+  if (/<script\b(?![^>]*\ssrc\s*=)[^>]*>[\s\S]*?<\/script>/i.test(html)) {
+    throw new Error(`Inline script remains in ${path.relative(output, file)}; all scripts must be external for the application CSP`)
+  }
   await Promise.all(pending.map(item => writeFile(path.join(scriptOutput, item.filename), item.content)))
   externalized += pending.length
   await writeFile(file, html)
