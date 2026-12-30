@@ -148,7 +148,7 @@ All custom routes except registration and login require authentication. Standard
 | Method and path | Purpose |
 |---|---|
 | `POST /api/v1/auth/register` | Create an account |
-| `POST /api/v1/auth/session` | Set the HTTP-only session cookie used for browser script download |
+| `POST /api/v1/auth/session` | Set the HTTP-only session cookie and optionally issue a 30-day remembered token |
 | `POST /api/v1/auth/logout` | Revoke the current auth token and clear the cookie |
 | `GET /api/v1/scripts/update-radar-inventory.sh` | Download the embedded offline Bash script |
 | `GET /api/v1/integrations` | Source, scheduler, encryption, and AI configuration status |
@@ -180,7 +180,7 @@ All custom routes except registration and login require authentication. Standard
 | `DELETE /api/v1/notifications/channels/{id}` | Delete a channel and its dependent delivery log |
 | `POST /api/v1/notifications/channels/{id}/test` | Send a test and record a redacted result |
 
-PocketBase’s `/api/collections/users/auth-with-password` handles password login. There are no host enrollment, agent registration, host callback, live telemetry, or remediation routes.
+PocketBase’s `/api/collections/users/auth-with-password` handles password login. Ordinary sign-ins use browser session storage and a session cookie. **Keep me signed in for 30 days** is opt-in, uses local storage and a non-refreshable 30-day token, and should only be selected on a trusted device. Logout revokes the user’s token key and clears both storage locations. There are no host enrollment, agent registration, host callback, live telemetry, or remediation routes.
 
 ## Migrations
 
@@ -245,6 +245,11 @@ Local verification completed on 2026-12-21:
 - Clean-binary smoke passed with an empty environment and nonexistent `PATH`: migrations, SPA fallback, security headers, registration/login, and authenticated script download all worked.
 - Both architectures built as static ELF binaries and passed SHA-256 verification. Two consecutive builds were byte-identical.
 - Chromium 141 review covered real registration/login and mocked evidence at 1440, 1024, 820, 768, 390, and 320 pixels, light/dark themes, mobile slideover, mobile forms, unavailable analysis, and required Won’t do notes. Axe reported zero WCAG A/AA violations on the scanned routes. There were no external requests, CSP errors, page errors, unnamed controls, or document/element overflow; the only console error was the intentional mocked Mistral 503. The skip link was first in tab order with a visible 3px outline.
+
+Additional verification on 2026-12-30:
+
+- `bash scripts/build.sh` passed, including strict type checking, 6 frontend test files with 17 tests, all Go tests, static SPA generation, both binary architectures, and checksum verification.
+- Live source smoke checks parsed 540 nginx CVEs from NVD and returned `nginx` first from Debian with closer name matches ranked ahead of unrelated modules.
 
 The CI workflow repeats these checks and uploads both binaries plus `SHA256SUMS`. The separate tag workflow reruns the same workflow, verifies checksums, generates release notes, and creates a GitHub Release with `contents: write` granted only to the release job. No live GitHub, NVD, Debian, Mistral, Ntfy, or Gotify service is used in tests.
 

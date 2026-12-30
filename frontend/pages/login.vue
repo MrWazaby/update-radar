@@ -10,6 +10,7 @@ const name = ref('')
 const email = ref('')
 const password = ref('')
 const showPassword = ref(false)
+const remember = ref(false)
 const loading = ref(false)
 const error = ref('')
 
@@ -35,8 +36,8 @@ async function submit() {
   }
   loading.value = true
   try {
-    if (mode.value === 'register') await auth.register(name.value.trim(), email.value.trim(), password.value)
-    else await auth.login(email.value.trim(), password.value)
+    if (mode.value === 'register') await auth.register(name.value.trim(), email.value.trim(), password.value, remember.value)
+    else await auth.login(email.value.trim(), password.value, remember.value)
     await navigateTo('/')
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'Sign-in failed. Check your connection and try again.'
@@ -94,6 +95,10 @@ async function submit() {
             </div>
             <p v-if="mode === 'register'" class="field-hint">Use 12 to 128 characters. Your password is never sent to Mistral or notification receivers.</p>
           </div>
+          <label class="check-row" :class="{ selected: remember }" for="remember-session" style="margin-bottom: 14px">
+            <input id="remember-session" v-model="remember" type="checkbox">
+            <span>Keep me signed in for 30 days<small>Use only on a trusted device. Without this option, you’ll be signed out when the browser session ends.</small></span>
+          </label>
           <p v-if="error" class="field-error" role="alert" style="margin-bottom: 14px">{{ error }}</p>
           <UButton type="submit" block size="lg" :loading="loading" :disabled="loading">
             {{ loading ? 'Please wait' : mode === 'login' ? 'Sign in to dashboard' : 'Create account and sign in' }}

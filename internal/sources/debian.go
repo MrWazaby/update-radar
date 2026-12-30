@@ -230,6 +230,25 @@ func (c *DebianClient) fetchPackage(ctx context.Context, name string) (*DebianPa
 	return candidate, nil
 }
 
+func debianNameRelevance(name, query string) int {
+	name = strings.ToLower(name)
+	query = strings.ToLower(strings.TrimSpace(query))
+	switch {
+	case name == query:
+		return 0
+	case strings.HasPrefix(name, query+"-"):
+		return 1
+	case strings.HasPrefix(name, query):
+		return 2
+	case strings.Contains(name, "-"+query+"-") || strings.HasSuffix(name, "-"+query):
+		return 3
+	case strings.Contains(name, query):
+		return 4
+	default:
+		return 5
+	}
+}
+
 func (c *DebianClient) SearchPackages(ctx context.Context, query string, limit int) ([]DebianPackageCandidate, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -260,7 +279,7 @@ func (c *DebianClient) SearchPackages(ctx context.Context, query string, limit i
 	if err := json.NewDecoder(io.LimitReader(response.Body, 10<<20)).Decode(&search); err != nil {
 		return nil, errors.New("Debian sources returned an invalid search response")
 	}
-	names := make([]string, 0, limit)
+	names := make([]string, 0, len(search.Results.Other)+1)
 	seen := map[string]bool{}
 	if search.Results.Exact != nil {
 		name := strings.TrimSpace(search.Results.Exact.Name)
@@ -270,14 +289,22 @@ func (c *DebianClient) SearchPackages(ctx context.Context, query string, limit i
 		}
 	}
 	for _, entry := range search.Results.Other {
-		if len(names) >= limit {
-			break
-		}
 		name := strings.TrimSpace(entry.Name)
 		if name != "" && !seen[name] {
 			names = append(names, name)
 			seen[name] = true
 		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		left := debianNameRelevance(names[i], query)
+		right := debianNameRelevance(names[j], query)
+		if left == right {
+			return names[i] < names[j]
+		}
+		return left < right
+	})
+	if len(names) > limit {
+		names = names[:limit]
 	}
 	if len(names) == 0 {
 		candidate, err := c.fetchPackage(ctx, query)
