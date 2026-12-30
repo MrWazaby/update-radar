@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     -ldflags="-s -w -buildid= -X main.version=${VERSION}" \
     -o /out/update-radar .
 
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates \
     && addgroup -S app && adduser -S -G app app \
     && mkdir -p /data && chown app:app /data
