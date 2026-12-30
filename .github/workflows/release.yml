@@ -20,7 +20,7 @@ jobs:
       contents: write
     steps:
       - name: Check out the commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -54,7 +54,7 @@ jobs:
       packages: write
     steps:
       - name: Check out the commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Normalize the image name
         run: echo "IMAGE_NAME=ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
