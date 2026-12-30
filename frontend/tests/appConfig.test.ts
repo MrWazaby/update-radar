@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.stubGlobal('defineAppConfig', (config: unknown) => config)
 
-describe('notification theme', () => {
+describe('toast theme', () => {
   it('uses the shared surface and line tokens for toast cards', async () => {
     const { default: appConfig } = await import('~/app.config')
-    const notification = appConfig.ui.notification as unknown as Record<string, string>
+    const slots = appConfig.ui?.toast?.slots as Record<string, string> | undefined
 
-    expect(notification.background).toContain('bg-[var(--surface)]')
-    expect(notification.background).toContain('text-[var(--ink)]')
-    expect(notification.background).not.toContain('dark:bg-gray-900')
-    expect(notification.ring).toContain('ring-[var(--line)]')
+    expect(slots?.root).toContain('bg-[var(--surface)]')
+    expect(slots?.root).toContain('text-[var(--ink)]')
+    expect(slots?.root).not.toContain('dark:bg-gray-900')
+    expect(slots?.root).toContain('ring-[var(--line)]')
   })
 })

@@ -96,7 +96,7 @@ async function saveChannel() {
     await apiFetch(editingId.value ? `/api/v1/notifications/channels/${editingId.value}` : '/api/v1/notifications/channels', { method: editingId.value ? 'PATCH' : 'POST', body })
     channelOpen.value = false
     form.value.secret = ''
-    toast.add({ title: editingId.value ? 'Channel updated' : 'Channel created', description: 'Secrets remain write-only and are never returned by the API.', color: 'green' })
+    toast.add({ title: editingId.value ? 'Channel updated' : 'Channel created', description: 'Secrets remain write-only and are never returned by the API.', color: 'success' })
     await load()
   } catch (cause) {
     formError.value = cause instanceof ApiError ? cause.message : 'The notification channel could not be saved.'
@@ -112,7 +112,7 @@ async function setEnabled(channel: NotificationChannel, event: Event) {
   try {
     await apiFetch(`/api/v1/notifications/channels/${channel.id}`, { method: 'PATCH', body: { name: channel.name, type: channel.type, server_url: channel.server_url, destination: channel.destination, priority: channel.priority, tags: channel.tags, markdown: channel.markdown, enabled, event_policies: channel.event_policies } })
     await load()
-    toast.add({ title: enabled ? 'Channel enabled' : 'Channel disabled', description: channel.name, color: 'green' })
+    toast.add({ title: enabled ? 'Channel enabled' : 'Channel disabled', description: channel.name, color: 'success' })
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The channel could not be changed.'
     await load()
@@ -126,7 +126,7 @@ async function testChannel(channel: NotificationChannel) {
   error.value = ''
   try {
     const result = await apiFetch<{ delivery: Delivery }>(`/api/v1/notifications/channels/${channel.id}/test`, { method: 'POST', body: {} })
-    if (result.delivery.status === 'delivered') toast.add({ title: 'Test delivered', description: `${channel.name} returned HTTP ${result.delivery.response_code}.`, color: 'green' })
+    if (result.delivery.status === 'delivered') toast.add({ title: 'Test delivered', description: `${channel.name} returned HTTP ${result.delivery.response_code}.`, color: 'success' })
     else error.value = `${channel.name}: ${result.delivery.redacted_error || `Test failed with HTTP ${result.delivery.response_code}`}`
     await load()
   } catch (cause) {
@@ -141,7 +141,7 @@ async function confirmDelete() {
   deleting.value = true
   try {
     await apiFetch(`/api/v1/notifications/channels/${deleteChannel.value.id}`, { method: 'DELETE' })
-    toast.add({ title: 'Channel deleted', description: 'Its encrypted secret reference was removed.', color: 'green' })
+    toast.add({ title: 'Channel deleted', description: 'Its encrypted secret reference was removed.', color: 'success' })
     deleteChannel.value = null
     await load()
   } catch (cause) {
@@ -159,7 +159,7 @@ onMounted(() => { load(); loadIntegrations() })
 <template>
   <div class="page-stack">
     <PageHeader title="Notification channels" description="Deliver new release, security, and optional digest events through Ntfy or Gotify. Tests and failures are recorded with secrets redacted.">
-      <template #actions><UButton type="button" color="gray" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><UButton type="button" icon="i-heroicons-plus" @click="openCreate">Add channel</UButton></template>
+      <template #actions><UButton type="button" color="neutral" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><UButton type="button" icon="i-heroicons-plus" @click="openCreate">Add channel</UButton></template>
     </PageHeader>
     <div class="notice"><AppIcon name="shield" :size="18" /><div><strong>Write-only secrets, protected destinations</strong><p>Tokens are encrypted with AES-256-GCM and never returned by list or detail APIs. Cloud metadata endpoints are blocked. Private and loopback receivers require the explicit administrator setting; this server currently reports <strong>{{ integrations?.private_notification_targets ? 'private targets allowed' : 'private targets blocked' }}</strong>.</p></div></div>
     <ErrorAlert v-if="error" title="Notification action needs attention" :message="error" retry-label="Reload channels" @retry="load" />
@@ -175,7 +175,7 @@ onMounted(() => { load(); loadIntegrations() })
             <label class="check-row"><input type="checkbox" :checked="channel.enabled" :disabled="updatingId === channel.id" @change="setEnabled(channel, $event)"><span>Enabled</span></label>
           </div>
           <div class="inline channel-policies" aria-label="Event policies"><span class="record-label">Events:</span><span class="badge" :class="channel.event_policies.release ? 'badge-healthy' : 'badge-neutral'">Releases {{ channel.event_policies.release ? 'on' : 'off' }}</span><span class="badge" :class="channel.event_policies.security ? 'badge-healthy' : 'badge-neutral'">Security {{ channel.event_policies.security ? 'on' : 'off' }}</span><span class="badge" :class="channel.event_policies.digest ? 'badge-healthy' : 'badge-neutral'">Digest {{ channel.event_policies.digest ? 'on' : 'off' }}</span></div>
-          <div class="inline"><UButton type="button" size="sm" variant="soft" :loading="testingId === channel.id" @click="testChannel(channel)">Send test</UButton><UButton type="button" size="sm" color="gray" variant="ghost" @click="openEdit(channel)">Edit</UButton><UButton type="button" size="sm" color="red" variant="ghost" @click="deleteChannel = channel">Delete</UButton></div>
+          <div class="inline"><UButton type="button" size="sm" variant="soft" :loading="testingId === channel.id" @click="testChannel(channel)">Send test</UButton><UButton type="button" size="sm" color="neutral" variant="ghost" @click="openEdit(channel)">Edit</UButton><UButton type="button" size="sm" color="error" variant="ghost" @click="() => { deleteChannel = channel }">Delete</UButton></div>
         </article>
       </div>
     </section>
@@ -190,29 +190,33 @@ onMounted(() => { load(); loadIntegrations() })
       </template>
     </section>
 
-    <UModal v-model="channelOpen" :ui="{ width: 'max-w-3xl' }">
-      <form class="panel modal-panel" @submit.prevent="saveChannel">
-        <div class="spread"><div><h2>{{ editingId ? 'Edit notification channel' : 'Add notification channel' }}</h2><p>Validate the receiver and send a test after saving.</p></div><button type="button" class="icon-button" aria-label="Close channel form" @click="channelOpen = false"><AppIcon name="x" :size="18" /></button></div>
-        <div class="form-grid">
-          <div class="field"><label for="channel-name">Name *</label><input id="channel-name" v-model="form.name" maxlength="120" required></div>
-          <div class="field"><label for="channel-type">Type</label><select id="channel-type" v-model="form.type" class="input"><option value="ntfy">Ntfy</option><option value="gotify">Gotify</option></select></div>
-          <div class="field form-grid-full"><label for="channel-url">Server URL *</label><input id="channel-url" v-model="form.server_url" type="url" required placeholder="https://notifications.example.com"><p class="field-hint">HTTP(S) only, without embedded credentials. DNS and every connection are checked for blocked addresses.</p></div>
-          <div v-if="form.type === 'ntfy'" class="field form-grid-full"><label for="channel-destination">Ntfy topic *</label><input id="channel-destination" v-model="form.destination" maxlength="1000" required></div>
-          <div class="field form-grid-full"><label for="channel-secret">{{ form.type === 'ntfy' ? 'Ntfy token (optional)' : 'Gotify application token *' }}</label><input id="channel-secret" v-model="form.secret" type="password" autocomplete="off" :placeholder="editingId && form.secret === '' ? 'Leave blank to keep the existing secret' : 'Write-only secret'"><p class="field-hint">{{ editingId ? 'Leave blank to preserve the current encrypted secret. It cannot be read back.' : 'The secret is encrypted before storage and is never returned to this form.' }}</p></div>
-          <div v-if="editingId && form.type === 'ntfy' && integrations" class="field form-grid-full"><label class="check-row"><input v-model="form.remove_secret" type="checkbox"><span>Remove the stored Ntfy token<small>Gotify application tokens cannot be removed.</small></span></label></div>
-          <div class="field"><label for="channel-priority">Priority (0–10)</label><input id="channel-priority" v-model.number="form.priority" type="number" min="0" max="10" required></div>
-          <div v-if="form.type === 'ntfy'" class="field"><label for="channel-tags">Tags</label><input id="channel-tags" v-model="form.tags" maxlength="500" placeholder="warning,server"></div>
-          <div v-if="form.type === 'gotify'" class="field form-grid-full"><label class="check-row"><input v-model="form.markdown" type="checkbox"><span>Send Gotify messages as Markdown</span></label></div>
-          <fieldset class="form-grid-full policy-fieldset"><legend>Event policies</legend><div class="policy-grid"><label class="check-row"><input v-model="form.event_policies.release" type="checkbox"><span>New releases</span></label><label class="check-row"><input v-model="form.event_policies.security" type="checkbox"><span>Security findings</span></label><label class="check-row"><input v-model="form.event_policies.digest" type="checkbox"><span>Optional digest</span></label></div></fieldset>
-          <div class="field form-grid-full"><label class="check-row"><input v-model="form.enabled" type="checkbox"><span>Enable this channel<small>Disabled channels do not receive event notifications. Send test explicitly tests the receiver.</small></span></label></div>
-        </div>
-        <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
-        <div class="inline modal-actions"><UButton type="submit" :loading="saving">{{ editingId ? 'Save channel' : 'Create channel' }}</UButton><UButton type="button" color="gray" variant="ghost" @click="channelOpen = false">Cancel</UButton></div>
-      </form>
+    <UModal v-model:open="channelOpen" :close="false" :ui="{ content: 'max-w-3xl overflow-y-auto' }">
+      <template #content>
+        <form class="panel modal-panel" @submit.prevent="saveChannel">
+          <div class="spread"><div><h2>{{ editingId ? 'Edit notification channel' : 'Add notification channel' }}</h2><p>Validate the receiver and send a test after saving.</p></div><button type="button" class="icon-button" aria-label="Close channel form" @click="channelOpen = false"><AppIcon name="x" :size="18" /></button></div>
+          <div class="form-grid">
+            <div class="field"><label for="channel-name">Name *</label><input id="channel-name" v-model="form.name" maxlength="120" required></div>
+            <div class="field"><label for="channel-type">Type</label><select id="channel-type" v-model="form.type" class="input"><option value="ntfy">Ntfy</option><option value="gotify">Gotify</option></select></div>
+            <div class="field form-grid-full"><label for="channel-url">Server URL *</label><input id="channel-url" v-model="form.server_url" type="url" required placeholder="https://notifications.example.com"><p class="field-hint">HTTP(S) only, without embedded credentials. DNS and every connection are checked for blocked addresses.</p></div>
+            <div v-if="form.type === 'ntfy'" class="field form-grid-full"><label for="channel-destination">Ntfy topic *</label><input id="channel-destination" v-model="form.destination" maxlength="1000" required></div>
+            <div class="field form-grid-full"><label for="channel-secret">{{ form.type === 'ntfy' ? 'Ntfy token (optional)' : 'Gotify application token *' }}</label><input id="channel-secret" v-model="form.secret" type="password" autocomplete="off" :placeholder="editingId && form.secret === '' ? 'Leave blank to keep the existing secret' : 'Write-only secret'"><p class="field-hint">{{ editingId ? 'Leave blank to preserve the current encrypted secret. It cannot be read back.' : 'The secret is encrypted before storage and is never returned to this form.' }}</p></div>
+            <div v-if="editingId && form.type === 'ntfy' && integrations" class="field form-grid-full"><label class="check-row"><input v-model="form.remove_secret" type="checkbox"><span>Remove the stored Ntfy token<small>Gotify application tokens cannot be removed.</small></span></label></div>
+            <div class="field"><label for="channel-priority">Priority (0–10)</label><input id="channel-priority" v-model.number="form.priority" type="number" min="0" max="10" required></div>
+            <div v-if="form.type === 'ntfy'" class="field"><label for="channel-tags">Tags</label><input id="channel-tags" v-model="form.tags" maxlength="500" placeholder="warning,server"></div>
+            <div v-if="form.type === 'gotify'" class="field form-grid-full"><label class="check-row"><input v-model="form.markdown" type="checkbox"><span>Send Gotify messages as Markdown</span></label></div>
+            <fieldset class="form-grid-full policy-fieldset"><legend>Event policies</legend><div class="policy-grid"><label class="check-row"><input v-model="form.event_policies.release" type="checkbox"><span>New releases</span></label><label class="check-row"><input v-model="form.event_policies.security" type="checkbox"><span>Security findings</span></label><label class="check-row"><input v-model="form.event_policies.digest" type="checkbox"><span>Optional digest</span></label></div></fieldset>
+            <div class="field form-grid-full"><label class="check-row"><input v-model="form.enabled" type="checkbox"><span>Enable this channel<small>Disabled channels do not receive event notifications. Send test explicitly tests the receiver.</small></span></label></div>
+          </div>
+          <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
+          <div class="inline modal-actions"><UButton type="submit" :loading="saving">{{ editingId ? 'Save channel' : 'Create channel' }}</UButton><UButton type="button" color="neutral" variant="ghost" @click="() => { channelOpen = false }">Cancel</UButton></div>
+        </form>
+      </template>
     </UModal>
 
-    <UModal :model-value="deleteChannel !== null" @update:model-value="deleteChannel = null">
-      <div v-if="deleteChannel" class="panel modal-panel modal-small"><span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span><h2>Delete {{ deleteChannel.name }}?</h2><p>The channel and its encrypted secret reference will be removed. Previous redacted delivery records may be removed with the channel.</p><div class="inline modal-actions"><UButton type="button" color="red" :loading="deleting" @click="confirmDelete">Delete channel</UButton><UButton type="button" color="gray" variant="ghost" @click="deleteChannel = null">Cancel</UButton></div></div>
+    <UModal :open="deleteChannel !== null" :close="false" @update:open="value => { if (!value) deleteChannel = null }">
+      <template #content>
+        <div v-if="deleteChannel" class="panel modal-panel modal-small"><span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span><h2>Delete {{ deleteChannel.name }}?</h2><p>The channel and its encrypted secret reference will be removed. Previous redacted delivery records may be removed with the channel.</p><div class="inline modal-actions"><UButton type="button" color="error" :loading="deleting" @click="confirmDelete">Delete channel</UButton><UButton type="button" color="neutral" variant="ghost" @click="() => { deleteChannel = null }">Cancel</UButton></div></div>
+      </template>
     </UModal>
   </div>
 </template>

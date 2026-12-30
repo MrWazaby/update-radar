@@ -118,7 +118,7 @@ async function confirmImport() {
     resultMessage.value = `Manual server snapshot imported. ${count} selected high-confidence product${count === 1 ? '' : 's'} subscribed; no host connection was made.`
     markImported()
     emit('confirmed')
-    toast.add({ title: 'Inventory imported', description: 'The manual server snapshot and your selected subscriptions were saved.', color: 'green' })
+    toast.add({ title: 'Inventory imported', description: 'The manual server snapshot and your selected subscriptions were saved.', color: 'success' })
     if (fileInput.value) fileInput.value.value = ''
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The import could not be confirmed. No partial changes were kept.'
@@ -158,7 +158,7 @@ function reset() {
       <div v-if="file" class="selected-file"><AppIcon name="file" :size="18" /><span class="mono">{{ file.name }}</span><span>{{ formatBytes(file.size) }}</span></div>
       <div class="inline">
         <UButton type="button" :loading="previewLoading" :disabled="!file" @click="reviewFile">Review file</UButton>
-        <UButton v-if="file" type="button" color="gray" variant="ghost" @click="reset">Clear</UButton>
+        <UButton v-if="file" type="button" color="neutral" variant="ghost" @click="reset">Clear</UButton>
       </div>
       <p class="privacy-note"><AppIcon name="shield" :size="15" /> Preview performs validation and matching without writing a host, import, or subscription.</p>
     </template>
@@ -216,7 +216,7 @@ function reset() {
       <p v-if="visibleMatches.length === 0" class="field-hint">No package entries were present in this report.</p>
       <div class="inline">
         <UButton type="button" :loading="importing" :disabled="!confirmed || preview.duplicate || !displayName.trim()" @click="confirmImport">Confirm manual import</UButton>
-        <UButton type="button" color="gray" variant="ghost" :disabled="importing" @click="reset">Cancel</UButton>
+        <UButton type="button" color="neutral" variant="ghost" :disabled="importing" @click="reset">Cancel</UButton>
       </div>
       <p class="privacy-note"><AppIcon name="shield" :size="15" /> Confirmation writes one transaction. Invalid, oversized, and duplicate files cause no writes.</p>
     </div>

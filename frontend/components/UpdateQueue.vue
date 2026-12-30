@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import type { UpdateStatus, UpdateSummary } from '~/types/radar'
 import { apiFetch, ApiError } from '~/composables/useApi'
 import { sourceLabel, statusLabel, statusOptions } from '~/utils/format'
@@ -24,15 +25,15 @@ const bulkStatus = ref<UpdateStatus>('in_progress')
 const bulkNote = ref('')
 const bulkSaving = ref(false)
 
-const columns = [
-  { key: 'select', label: '' },
-  { key: 'product', label: 'Product' },
-  { key: 'change', label: 'Change' },
-  { key: 'evidence', label: 'Evidence' },
-  { key: 'severity', label: 'Severity' },
-  { key: 'inventory', label: 'Inventory' },
-  { key: 'status', label: 'Status' },
-  { key: 'actions', label: 'Open' }
+const columns: TableColumn<UpdateSummary>[] = [
+  { id: 'select', header: '' },
+  { accessorKey: 'product', header: 'Product' },
+  { id: 'change', header: 'Change' },
+  { id: 'evidence', header: 'Evidence' },
+  { accessorKey: 'severity', header: 'Severity' },
+  { accessorKey: 'inventory', header: 'Inventory' },
+  { accessorKey: 'status', header: 'Status' },
+  { id: 'actions', header: 'Open' }
 ]
 
 const allSelected = computed(() => props.updates.length > 0 && props.updates.every(update => selected.value.includes(update.id)))
@@ -55,7 +56,7 @@ function toggleAll(event: Event) {
 async function applyBulk() {
   if (!selected.value.length) return
   if (bulkStatus.value === 'wont_do' && !bulkNote.value.trim()) {
-    toast.add({ title: 'Note required', description: 'Add a reason before accepting the risk for the selected updates.', color: 'red' })
+    toast.add({ title: 'Note required', description: 'Add a reason before accepting the risk for the selected updates.', color: 'error' })
     return
   }
   bulkSaving.value = true
@@ -68,13 +69,13 @@ async function applyBulk() {
     toast.add({
       title: failed ? 'Bulk decision partially saved' : 'Bulk decision saved',
       description: `${result.updated} update${result.updated === 1 ? '' : 's'} set to ${statusLabel(bulkStatus.value)}${failed ? `; ${failed} failed` : ''}.`,
-      color: failed ? 'yellow' : 'green'
+      color: failed ? 'warning' : 'success'
     })
     selected.value = []
     bulkNote.value = ''
     emit('changed')
   } catch (cause) {
-    toast.add({ title: 'Bulk decision not saved', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'red' })
+    toast.add({ title: 'Bulk decision not saved', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
   } finally {
     bulkSaving.value = false
   }
@@ -97,10 +98,10 @@ async function changeStatus(update: UpdateSummary, status: UpdateStatus) {
       method: 'PATCH',
       body: { status, note: '' }
     })
-    toast.add({ title: 'Decision saved', description: `${update.product.name} is now ${statusLabel(status)}.`, color: 'green' })
+    toast.add({ title: 'Decision saved', description: `${update.product.name} is now ${statusLabel(status)}.`, color: 'success' })
     emit('changed')
   } catch (cause) {
-    toast.add({ title: 'Decision not saved', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'red' })
+    toast.add({ title: 'Decision not saved', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
   } finally {
     updating.value = ''
   }
@@ -128,7 +129,7 @@ function evidenceIDs(update: UpdateSummary) {
           <button type="button" class="text-button" @click="selected = []">Clear selection</button>
         </div>
         <div class="inline bulk-controls">
-          <USelect v-model="bulkStatus" :options="statusOptions" aria-label="Bulk status" />
+          <USelect v-model="bulkStatus" :items="statusOptions" aria-label="Bulk status" />
           <div class="field bulk-note">
             <label for="bulk-note" class="sr-only">Bulk decision note</label>
             <input id="bulk-note" v-model="bulkNote" type="text" maxlength="2000" placeholder="Note (required for Won’t do)">
@@ -137,33 +138,33 @@ function evidenceIDs(update: UpdateSummary) {
         </div>
       </div>
       <div class="panel desktop-table" style="padding: 0; overflow: hidden">
-        <UTable :rows="updates" :columns="columns" :ui="{ wrapper: 'table-wrap', table: 'data-table', th: { base: 'text-left' }, td: { base: 'align-middle' } }">
+        <UTable :data="updates" :columns="columns" :ui="{ root: 'table-wrap', base: 'data-table', th: 'text-left', td: 'align-middle' }">
           <template #select-header>
             <input type="checkbox" :checked="allSelected" aria-label="Select all updates" @change="toggleAll">
           </template>
-          <template #select-data="{ row }">
+          <template #select-cell="{ row: { original: row } }">
             <input type="checkbox" :checked="selected.includes(row.id)" :aria-label="`Select ${row.product.name} ${row.target_version || ''}`" @change="toggleSelect(row.id, $event)">
           </template>
-          <template #product-data="{ row }">
+          <template #product-cell="{ row: { original: row } }">
             <NuxtLink :to="`/updates/${row.id}`" class="text-button desktop-only">{{ row.product.name }}</NuxtLink>
             <button type="button" class="text-button mobile-only" @click="openDetail(row)">{{ row.product.name }}</button>
             <span class="cell-sub">{{ row.kind === 'release' ? 'Release update' : row.kind === 'security' ? 'Security update' : 'Review required' }}</span>
           </template>
-          <template #change-data="{ row }">
+          <template #change-cell="{ row: { original: row } }">
             <div class="version-change mono">
               <span>{{ row.previous_version || 'Not recorded' }}</span>
               <AppIcon name="arrow" :size="13" />
               <span>{{ row.target_version || 'Review required' }}</span>
             </div>
           </template>
-          <template #evidence-data="{ row }">
+          <template #evidence-cell="{ row: { original: row } }">
             <span>{{ evidenceIDs(row) }}</span>
             <span class="cell-sub">{{ evidenceSources(row) }}</span>
           </template>
-          <template #severity-data="{ row }">
+          <template #severity-cell="{ row: { original: row } }">
             <StateBadge kind="severity" :value="row.severity" />
           </template>
-          <template #inventory-data="{ row }">
+          <template #inventory-cell="{ row: { original: row } }">
             <template v-if="row.inventory.length">
               <span class="mono">{{ row.inventory[0]?.display_name }}</span>
               <span class="cell-sub">{{ row.inventory.length }} imported {{ row.inventory.length === 1 ? 'snapshot' : 'snapshots' }}</span>
@@ -171,16 +172,16 @@ function evidenceIDs(update: UpdateSummary) {
             </template>
             <span v-else class="muted">No imported match</span>
           </template>
-          <template #status-data="{ row }">
+          <template #status-cell="{ row: { original: row } }">
             <USelect
               :model-value="row.status"
-              :options="statusOptions"
+              :items="statusOptions"
               :disabled="updating === row.id"
               :aria-label="`Status for ${row.product.name}`"
               @update:model-value="value => changeStatus(row, value as UpdateStatus)"
             />
           </template>
-          <template #actions-data="{ row }">
+          <template #actions-cell="{ row: { original: row } }">
             <NuxtLink :to="`/updates/${row.id}`" class="icon-button desktop-only" :aria-label="`Open ${row.product.name} details`"><AppIcon name="chevron" :size="15" /></NuxtLink>
             <button type="button" class="icon-button mobile-only" :aria-label="`Open ${row.product.name} details`" @click="openDetail(row)"><AppIcon name="chevron" :size="15" /></button>
           </template>
@@ -218,7 +219,7 @@ function evidenceIDs(update: UpdateSummary) {
             <USelect
               :id="`status-${update.id}`"
               :model-value="update.status"
-              :options="statusOptions"
+              :items="statusOptions"
               :disabled="updating === update.id"
               @update:model-value="value => changeStatus(update, value as UpdateStatus)"
             />
@@ -227,8 +228,10 @@ function evidenceIDs(update: UpdateSummary) {
         </article>
       </div>
     </template>
-    <USlideover v-model="slideoverOpen" :ui="{ width: 'max-w-3xl' }">
-      <UpdateDetailView v-if="slideoverUpdate" :update-id="slideoverUpdate.id" in-slideover @changed="emit('changed')" @close="slideoverOpen = false" />
+    <USlideover v-model:open="slideoverOpen" :close="false" :ui="{ content: 'max-w-3xl' }">
+      <template #content>
+        <UpdateDetailView v-if="slideoverUpdate" :update-id="slideoverUpdate.id" in-slideover @changed="emit('changed')" @close="slideoverOpen = false" />
+      </template>
     </USlideover>
   </div>
 </template>

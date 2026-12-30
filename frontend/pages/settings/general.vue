@@ -80,7 +80,7 @@ async function saveAIPrefs() {
       body: { ai_provider: aiProvider.value, ai_model: aiModel.value, ai_base_url: aiBaseURL.value, ai_api_key: aiAPIKey.value }
     })
     aiAPIKey.value = ''
-    toast.add({ title: 'AI preferences saved', description: 'Your AI provider and model will be used for future analyses.', color: 'green' })
+    toast.add({ title: 'AI preferences saved', description: 'Your AI provider and model will be used for future analyses.', color: 'success' })
     await loadAIPrefs()
   } catch (cause) {
     aiError.value = cause instanceof ApiError ? cause.message : 'AI preferences could not be saved.'
@@ -122,7 +122,7 @@ async function changePassword() {
     currentPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''
-    toast.add({ title: 'Password updated', description: 'Your new password is active immediately.', color: 'green' })
+    toast.add({ title: 'Password updated', description: 'Your new password is active immediately.', color: 'success' })
   } catch (cause) {
     passwordError.value = cause instanceof ApiError ? cause.message : 'The password could not be changed.'
   } finally {

@@ -34,7 +34,7 @@ async function checkNow() {
     if (sourceErrors > 0) parts.push(`${sourceErrors} source error${sourceErrors === 1 ? '' : 's'}.`)
     parts.push('Last known good data is retained after source errors.')
     checkMessage.value = parts.join(' ')
-    toast.add({ title: failed || sourceErrors ? 'Checks finished with errors' : 'Checks complete', description: checkMessage.value, color: failed || sourceErrors ? 'yellow' : 'green' })
+    toast.add({ title: failed || sourceErrors ? 'Checks finished with errors' : 'Checks complete', description: checkMessage.value, color: failed || sourceErrors ? 'warning' : 'success' })
     await load()
   } catch (cause) {
     checkMessage.value = cause instanceof ApiError ? cause.message : 'Manual checks could not be started.'
@@ -53,7 +53,7 @@ onMounted(load)
 <template>
   <div class="page-stack">
     <PageHeader title="Integrations" description="Server-side source and analysis configuration status. Credential values are never returned to the browser.">
-      <template #actions><UButton type="button" color="gray" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><UButton type="button" :loading="checking" @click="checkNow">Check now</UButton></template>
+      <template #actions><UButton type="button" color="neutral" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><UButton type="button" :loading="checking" @click="checkNow">Check now</UButton></template>
     </PageHeader>
     <ErrorAlert v-if="error" title="Integrations unavailable" :message="error" retry-label="Try again" @retry="load" />
     <div v-if="checkMessage" class="notice" role="status"><AppIcon name="integrations" :size="17" /><p>{{ checkMessage }}</p></div>

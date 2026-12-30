@@ -42,7 +42,7 @@ async function copyCommand() {
       <NuxtLink to="/hosts#import-inventory" class="button button-secondary">Import JSON report</NuxtLink>
     </div>
     <div class="command-block">
-      <div class="spread"><h3>Copy download and local run commands</h3><UButton v-if="command" type="button" size="xs" color="gray" variant="soft" @click="copyCommand">{{ copied ? 'Copied' : 'Copy commands' }}</UButton></div>
+      <div class="spread"><h3>Copy download and local run commands</h3><UButton v-if="command" type="button" size="xs" color="neutral" variant="soft" @click="copyCommand">{{ copied ? 'Copied' : 'Copy commands' }}</UButton></div>
       <pre v-if="command"><code>{{ command }}</code></pre>
       <p v-else class="field-error">Set the server’s external URL to a valid HTTP(S) origin to generate the copyable command. The browser download above always uses this same origin.</p>
       <p v-if="copyError" class="field-error" role="alert">{{ copyError }}</p>
