@@ -76,16 +76,18 @@ interface ProductForm {
   ecosystem: 'semver' | 'debian'
   cve_ids: string
   baseline_version: string
+  debian_release: string
 }
 
 function blankForm(): ProductForm {
-  return { name: '', vendor: '', description: '', homepage: '', repository_owner: '', repository_name: '', package_names: '', debian_source_package: '', cpe: '', purl: '', ecosystem: 'semver', cve_ids: '', baseline_version: '' }
+  return { name: '', vendor: '', description: '', homepage: '', repository_owner: '', repository_name: '', package_names: '', debian_source_package: '', cpe: '', purl: '', ecosystem: 'semver', cve_ids: '', baseline_version: '', debian_release: '' }
 }
 
 const form = ref<ProductForm>(blankForm())
 const baselineDrafts = ref<Record<string, string>>({})
 const currentVersionDrafts = ref<Record<string, string>>({})
 const ignoreTermsDrafts = ref<Record<string, string>>({})
+const debianReleaseDrafts = ref<Record<string, string>>({})
 const filteredProducts = computed(() => {
   const needle = q.value.trim().toLowerCase()
   return products.value.filter(item => {
@@ -113,6 +115,7 @@ async function load() {
     baselineDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.baseline_version || '']))
     currentVersionDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.current_version || '']))
     ignoreTermsDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.ignore_terms || '']))
+    debianReleaseDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.debian_release || '']))
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The product catalog could not be loaded.'
   } finally {
@@ -227,6 +230,24 @@ async function saveIgnoreTerms(item: Product) {
   }
 }
 
+async function saveDebianRelease(item: Product) {
+  if (updatingId.value || checkingId.value || !item.subscription) return
+  updatingId.value = item.id
+  error.value = ''
+  const release = (debianReleaseDrafts.value[item.id] || '').trim()
+  try {
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, debian_release: release } })
+    replaceProduct(result.product)
+    debianReleaseDrafts.value[item.id] = result.product.subscription?.debian_release || ''
+    toast.add({ title: 'Debian release saved', description: release ? `${item.name} only shows ${release} security findings.` : `${item.name} shows security findings from all releases.`, color: 'success' })
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The Debian release could not be saved.'
+    await load()
+  } finally {
+    updatingId.value = ''
+  }
+}
+
 async function checkProduct(item: Product) {
   if (checkingId.value || updatingId.value) return
   checkingId.value = item.id
@@ -252,7 +273,7 @@ function openCreate() {
 
 function openEdit(item: Product) {
   editingId.value = item.id
-  form.value = { name: item.name, vendor: item.vendor, description: item.description, homepage: item.homepage, repository_owner: item.repository_owner, repository_name: item.repository_name, package_names: item.package_names.join(', '), debian_source_package: item.debian_source_package, cpe: item.cpe, purl: item.purl, ecosystem: item.ecosystem, cve_ids: item.cve_ids.join(', '), baseline_version: item.subscription?.baseline_version || '' }
+  form.value = { name: item.name, vendor: item.vendor, description: item.description, homepage: item.homepage, repository_owner: item.repository_owner, repository_name: item.repository_name, package_names: item.package_names.join(', '), debian_source_package: item.debian_source_package, cpe: item.cpe, purl: item.purl, ecosystem: item.ecosystem, cve_ids: item.cve_ids.join(', '), baseline_version: item.subscription?.baseline_version || '', debian_release: item.subscription?.debian_release || '' }
   formError.value = ''
   customOpen.value = true
 }
@@ -314,6 +335,8 @@ function debianVersionOptions(candidate: DebianCandidate): DebianVersion[] {
 function addDebianCandidate(candidate: DebianCandidate) {
   editingId.value = ''
   const selected = debianVersionDrafts.value[candidate.name] || candidate.versions?.[0]?.version || ''
+  const selectedEntry = (candidate.versions || []).find(entry => entry.version === selected)
+  const release = selectedEntry?.suites?.[0] || ''
   form.value = {
     ...blankForm(),
     name: candidate.name,
@@ -321,7 +344,8 @@ function addDebianCandidate(candidate: DebianCandidate) {
     package_names: candidate.name,
     debian_source_package: candidate.name,
     ecosystem: 'debian',
-    baseline_version: selected
+    baseline_version: selected,
+    debian_release: release
   }
   formError.value = ''
   customOpen.value = true
@@ -469,6 +493,7 @@ onMounted(load)
           <div v-if="item.subscription" class="version-bar">
             <div class="field version-field"><label :for="`current-version-${item.id}`">Current version</label><div class="inline"><input :id="`current-version-${item.id}`" v-model="currentVersionDrafts[item.id]" type="text" class="mono" maxlength="255" placeholder="Not set"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveCurrentVersion(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div></div>
             <div class="field version-field"><label :for="`ignore-terms-${item.id}`">Ignore terms</label><div class="inline"><input :id="`ignore-terms-${item.id}`" v-model="ignoreTermsDrafts[item.id]" type="text" class="mono" maxlength="500" placeholder="rc, dev, beta"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveIgnoreTerms(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div></div>
+            <div v-if="item.ecosystem === 'debian'" class="field version-field"><label :for="`debian-release-${item.id}`">Debian release</label><div class="inline"><input :id="`debian-release-${item.id}`" v-model="debianReleaseDrafts[item.id]" type="text" class="mono" maxlength="100" placeholder="trixie, bookworm…"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveDebianRelease(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div><p class="field-hint">Only security findings for this release appear in your feed. Leave empty to see all releases.</p></div>
           </div>
         </div>
         <div class="product-actions">

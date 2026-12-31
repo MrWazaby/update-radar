@@ -924,3 +924,76 @@ func TestIgnoreTermsFiltersAndCleansFeed(t *testing.T) {
 		t.Fatalf("clear ignore terms status %d: %s", response.Status, response.Body)
 	}
 }
+
+func TestDebianReleaseFiltersQueue(t *testing.T) {
+	environment := newTestEnvironment(t, nil)
+	owner := environment.registerAndLogin(t, "debian-release@example.com")
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
+		"name": "Debian Product", "ecosystem": "debian", "debian_source_package": "nginx",
+	})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("create product status %d: %s", response.Status, response.Body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	decodeResponse(t, response, &created)
+
+	createDebianUpdate := func(dedupe, target, release string) string {
+		t.Helper()
+		update := core.NewRecord(mustCollection(environment.server.App, "updates"))
+		update.Set("product", created.ID)
+		update.Set("title", "Debian Product "+target)
+		update.Set("kind", "security")
+		update.Set("severity", "high")
+		update.Set("dedupe_key", dedupe)
+		update.Set("target_version", target)
+		update.Set("first_seen", mustDateTime(time.Now().UTC()))
+		update.Set("last_seen", mustDateTime(time.Now().UTC()))
+		update.Set("evidence", []map[string]any{
+			{"kind": "debian", "source": "debian", "source_id": "CVE-2026-0001", "confidence": "high", "release": release, "fixed_version": target},
+		})
+		if err := environment.server.App.Save(update); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureState(environment.server.App, owner.UserID, update.Id); err != nil {
+			t.Fatal(err)
+		}
+		return update.Id
+	}
+	trixieID := createDebianUpdate("deb-1", "1.26.3-3+deb13u1", "trixie")
+	forkyID := createDebianUpdate("deb-2", "1.28.3-1", "forky")
+	sidID := createDebianUpdate("deb-3", "1.30.0-4", "sid")
+
+	// Without a debian_release set, all three are visible.
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	var queue struct {
+		Updates []struct {
+			ID string `json:"id"`
+		} `json:"updates"`
+	}
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 3 {
+		t.Fatalf("expected 3 updates without release filter, got %d", len(queue.Updates))
+	}
+
+	// Set debian_release to trixie: only the trixie finding should remain.
+	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+created.ID+"/subscription", owner.Token, map[string]any{"debian_release": "trixie"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("set debian_release status %d: %s", response.Status, response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 1 || queue.Updates[0].ID != trixieID {
+		t.Fatalf("expected only trixie update, got %s", response.Body)
+	}
+
+	// forky and sid updates should still exist as records but be filtered from queue.
+	for _, id := range []string{forkyID, sidID} {
+		record, err := environment.server.App.FindRecordById("updates", id)
+		if err != nil || record == nil {
+			t.Fatalf("update record %s should still exist", id)
+		}
+	}
+}

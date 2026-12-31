@@ -126,9 +126,11 @@ func ensureProductStates(app core.App, userID, productID string) error {
 	}
 	baseline := ""
 	ignoreTerms := []string{}
+	debianRelease := ""
 	if subscription, err := subscriptionFor(app, userID, productID); err == nil {
 		baseline = subscription.GetString("baseline_version")
 		ignoreTerms = parseIgnoreTerms(subscription.GetString("ignore_terms"))
+		debianRelease = subscription.GetString("debian_release")
 	}
 	records, err := app.FindRecordsByFilter("updates", "product = {:product}", "", 1000, 0, dbx.Params{"product": productID})
 	if err != nil {
@@ -139,6 +141,9 @@ func ensureProductStates(app core.App, userID, productID string) error {
 			continue
 		}
 		if matchesIgnoreTerms(record.GetString("target_version"), record.GetString("title"), ignoreTerms) {
+			continue
+		}
+		if !matchesDebianRelease(record, debianRelease) {
 			continue
 		}
 		if err := ensureState(app, userID, record.Id); err != nil {

@@ -31,12 +31,13 @@ type userAccess struct {
 	subscribed     map[string]bool
 	baselines      map[string]string
 	ignoreTerms    map[string][]string
+	debianRelease  map[string]string
 	hosts          []*core.Record
 	hostsByProduct map[string][]HostImpact
 }
 
 func loadUserAccess(app core.App, userID string) (*userAccess, error) {
-	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, baselines: map[string]string{}, ignoreTerms: map[string][]string{}, hostsByProduct: map[string][]HostImpact{}}
+	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, baselines: map[string]string{}, ignoreTerms: map[string][]string{}, debianRelease: map[string]string{}, hostsByProduct: map[string][]HostImpact{}}
 	products, err := app.FindRecordsByFilter("products", "enabled = true && (owner = '' || owner = {:user})", "", 500, 0, dbx.Params{"user": userID})
 	if err != nil {
 		return nil, err
@@ -55,6 +56,7 @@ func loadUserAccess(app core.App, userID string) (*userAccess, error) {
 			access.subscribed[productID] = true
 			access.baselines[productID] = subscription.GetString("baseline_version")
 			access.ignoreTerms[productID] = parseIgnoreTerms(subscription.GetString("ignore_terms"))
+			access.debianRelease[productID] = subscription.GetString("debian_release")
 		}
 	}
 	access.hosts, err = app.FindRecordsByFilter("hosts", "user = {:user}", "-last_import", 500, 0, dbx.Params{"user": userID})
@@ -119,6 +121,9 @@ func (s *Server) handleQueue(e *core.RequestEvent) error {
 			continue
 		}
 		if matchesIgnoreTerms(record.GetString("target_version"), record.GetString("title"), access.ignoreTerms[record.GetString("product")]) {
+			continue
+		}
+		if !matchesDebianRelease(record, access.debianRelease[record.GetString("product")]) {
 			continue
 		}
 		state := stateByUpdate[record.Id]
