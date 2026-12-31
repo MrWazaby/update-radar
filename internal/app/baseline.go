@@ -21,6 +21,13 @@ func baselineAllows(baseline, targetVersion, ecosystem string) bool {
 	return comparison > 0
 }
 
+func baselineAllowsUpdate(baseline, kind, targetVersion, ecosystem string) bool {
+	if kind != "release" && kind != "security" {
+		return true
+	}
+	return baselineAllows(baseline, targetVersion, ecosystem)
+}
+
 func latestReleaseVersion(txApp core.App, product *core.Record) string {
 	releases, err := txApp.FindRecordsByFilter("releases", "product = {:product}", "", 500, 0, dbx.Params{"product": product.Id})
 	if err != nil {

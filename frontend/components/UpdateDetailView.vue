@@ -52,10 +52,10 @@ const canSearchInternet = computed(() => {
 })
 
 const statusDescriptions: Record<UpdateStatus, string> = {
-  to_check: 'Evidence needs review',
-  in_progress: 'Work is underway',
-  done: 'Maintenance completed',
-  wont_do: 'Risk accepted with a reason'
+  to_check: 'Needs review',
+  in_progress: 'Being worked on',
+  done: 'Completed',
+  wont_do: 'Accepted risk (note required)'
 }
 
 async function load() {
@@ -89,7 +89,7 @@ async function saveDecision() {
       method: 'PATCH',
       body: { status: decisionStatus.value, note: note.value.trim() }
     })
-    toast.add({ title: 'Decision saved', description: `${statusLabel(decisionStatus.value)} recorded in history.`, color: 'success' })
+    toast.add({ title: 'Decision saved', description: `Marked as ${statusLabel(decisionStatus.value)}.`, color: 'success' })
     await load()
     emit('changed')
   } catch (cause) {
@@ -106,9 +106,9 @@ async function runAnalysis() {
   try {
     const result = await apiFetch<{ assessment: Assessment; cached: boolean }>(`/api/v1/updates/${props.updateId}/analysis`, { method: 'POST', body: {} })
     if (detail.value) detail.value.assessment = result.assessment
-    toast.add({ title: result.cached ? 'Cached analysis loaded' : 'AI analysis complete', description: 'AI analysis only. No severity or workflow state changed.', color: 'success' })
+    toast.add({ title: result.cached ? 'Loaded cached analysis' : 'Analysis complete', description: 'Advisory only — no severity or status was changed.', color: 'success' })
   } catch (cause) {
-    analysisError.value = cause instanceof ApiError ? cause.message : 'AI analysis is unavailable. Deterministic evidence is still available.'
+    analysisError.value = cause instanceof ApiError ? cause.message : 'AI analysis is unavailable right now. The evidence on this page is still available.'
   } finally {
     analysisLoading.value = false
   }
@@ -155,7 +155,7 @@ async function askQuestion() {
     searchInternet.value = false
     questionsLoaded.value = true
   } catch (cause) {
-    questionError.value = cause instanceof ApiError ? cause.message : 'The AI assistant is unavailable. Deterministic evidence is still available.'
+    questionError.value = cause instanceof ApiError ? cause.message : 'The AI assistant is unavailable right now. The evidence on this page is still available.'
   } finally {
     questionLoading.value = false
   }
@@ -284,7 +284,7 @@ watch(() => props.updateId, () => {
             <section class="evidence-block ai-block">
               <div class="evidence-head">
                 <span class="evidence-icon"><AppIcon name="code" :size="18" /></span>
-                <div><h3>AI analysis</h3><p>Analysis output / separate from deterministic severity and workflow status</p></div>
+                <div><h3>AI analysis</h3><p>Advisory only — does not change severity or status</p></div>
               </div>
               <div class="evidence-body">
                 <template v-if="detail.assessment">
@@ -292,30 +292,31 @@ watch(() => props.updateId, () => {
                     <span class="badge badge-ai">Urgency {{ detail.assessment.urgency }}</span>
                     <span class="badge badge-ai">Confidence {{ detail.assessment.confidence }}</span>
                   </div>
-                  <p>{{ detail.assessment.rationale }}</p>
-                  <p><strong>Recommended action:</strong> {{ detail.assessment.recommended_action }}</p>
+                  <MarkdownText :text="detail.assessment.rationale" />
+                  <p><strong>Recommended action:</strong></p>
+                  <MarkdownText :text="detail.assessment.recommended_action" />
                   <p v-if="detail.assessment.evidence_refs?.length" class="mono">Evidence: {{ detail.assessment.evidence_refs.join(', ') }}</p>
                   <p class="mono">{{ detail.assessment.model }} / {{ detail.assessment.prompt_version }} / {{ formatDate(detail.assessment.timestamp) }}</p>
                 </template>
                 <template v-else>
-                  <p><strong>No analysis is stored for this update.</strong></p>
-                  <p>Analysis requires the server-wide AI key and this subscription’s opt-in. Only minimal product, version, release, and security evidence is sent.</p>
-                  <UButton type="button" color="primary" variant="soft" class="ai-action" :loading="analysisLoading" @click="runAnalysis">Run AI analysis</UButton>
+                  <p><strong>No analysis yet.</strong></p>
+                  <p>Run an AI assessment to get an advisory summary of this update. Only minimal product, version, and security evidence is sent.</p>
+                  <UButton type="button" color="primary" variant="soft" class="ai-action" :loading="analysisLoading" :disabled="analysisLoading" @click="runAnalysis">{{ analysisLoading ? 'Analyzing…' : 'Run AI analysis' }}</UButton>
                 </template>
                 <div v-if="analysisError" class="notice notice-warning" role="alert"><AppIcon name="alert" :size="16" /><p>{{ analysisError }}</p></div>
-                <p class="advisory-note">AI analysis only. This output cannot change severity, applicability, or workflow status.</p>
+                <p class="advisory-note">AI output is advisory only. It cannot change severity, applicability, or workflow status.</p>
               </div>
             </section>
             <section v-if="detail.assessment" class="evidence-block ai-block">
               <div class="evidence-head">
                 <span class="evidence-icon"><AppIcon name="code" :size="18" /></span>
-                <div><h3>Ask about this update</h3><p>Follow-up questions answered from stored evidence or optional web sources</p></div>
+                <div><h3>Ask about this update</h3><p>Follow-up questions answered from the evidence on this page</p></div>
               </div>
               <div class="evidence-body">
                 <div v-if="questions.length" class="stack-sm" style="margin-bottom:14px">
                   <div v-for="item in questions" :key="item.id" class="ai-qa-item">
                     <p class="ai-qa-question"><strong>Q:</strong> {{ item.question }}</p>
-                    <p class="ai-qa-answer">{{ item.answer }}</p>
+                    <MarkdownText :text="item.answer" class="ai-qa-answer" />
                     <div v-if="item.references?.length" class="ai-sources">
                       <strong>Web sources</strong>
                       <ul class="ai-source-list">
@@ -334,10 +335,10 @@ watch(() => props.updateId, () => {
                     <label for="ai-question" class="sr-only">Ask a question about this update</label>
                     <textarea id="ai-question" v-model="questionText" maxlength="2000" placeholder="e.g. Does this CVE affect Debian bookworm?" rows="2" style="min-height:60px" @focus="loadQuestionOptions" />
                   </div>
-                  <UButton type="submit" color="primary" variant="soft" class="ai-action" :loading="questionLoading" :disabled="!questionText.trim()" style="margin-top:2px">Ask</UButton>
+                  <UButton type="submit" color="primary" variant="soft" class="ai-action" :loading="questionLoading" :disabled="questionLoading || !questionText.trim()" style="margin-top:2px">{{ questionLoading ? 'Asking…' : 'Ask' }}</UButton>
                 </form>
                 <div v-if="questionError" class="notice notice-warning" role="alert" style="margin-top:10px"><AppIcon name="alert" :size="16" /><p>{{ questionError }}</p></div>
-                <p class="advisory-note">Answers use the evidence on this page and, only when selected, internet sources. They cannot change severity, applicability, or workflow status.</p>
+                <p class="advisory-note">Answers use the evidence on this page and, only when you opt in, internet sources. They cannot change severity, applicability, or workflow status.</p>
               </div>
             </section>
           </div>
@@ -356,7 +357,7 @@ watch(() => props.updateId, () => {
         </div>
         <aside class="decision-panel" aria-labelledby="decision-title">
           <h2 id="decision-title">Your decision</h2>
-          <p>Reversible and manual. Update Radar never applies remediation.</p>
+          <p>Your call, always reversible. Update Radar never applies changes automatically.</p>
           <div role="radiogroup" aria-label="Update status">
             <label v-for="option in statusOptions" :key="option.value" class="radio-row" :class="{ selected: decisionStatus === option.value }">
               <input v-model="decisionStatus" type="radio" name="decision-status" :value="option.value">
@@ -366,10 +367,10 @@ watch(() => props.updateId, () => {
           <div class="field" style="margin-top: 16px">
             <label for="decision-note">Decision note <span v-if="decisionStatus === 'wont_do'" class="error-text">(required)</span></label>
             <textarea id="decision-note" v-model="note" maxlength="2000" placeholder="Evidence, ownership, or reason" :aria-invalid="decisionStatus === 'wont_do' && !note.trim() ? 'true' : undefined" />
-            <p class="field-hint">Required for Won’t do. Notes remain attached to history.</p>
+            <p class="field-hint">Required for Won't do. Notes are kept in the history.</p>
           </div>
           <p v-if="decisionError" class="field-error" role="alert">{{ decisionError }}</p>
-          <UButton type="button" block :loading="saving" @click="saveDecision">Save decision</UButton>
+          <UButton type="button" block :loading="saving" :disabled="saving" @click="saveDecision">{{ saving ? 'Saving…' : 'Save decision' }}</UButton>
           <p class="field-hint" style="margin-top: 14px">Last transition: {{ formatDate(detail.update.status_updated) }}</p>
           <NuxtLink v-if="inSlideover" :to="`/updates/${detail.update.id}`" class="button button-secondary button-full" style="margin-top: 12px">Open full detail</NuxtLink>
         </aside>

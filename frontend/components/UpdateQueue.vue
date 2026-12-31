@@ -11,8 +11,8 @@ const props = withDefaults(defineProps<{
   emptyDescription?: string
 }>(), {
   loading: false,
-  emptyTitle: 'No updates match',
-  emptyDescription: 'Clear the filters or subscribe to a product to start building your queue.'
+  emptyTitle: 'No updates found',
+  emptyDescription: 'Clear the filters or subscribe to a product to start tracking updates.'
 })
 
 const emit = defineEmits<{ changed: [] }>()
@@ -56,7 +56,7 @@ function toggleAll(event: Event) {
 async function applyBulk() {
   if (bulkSaving.value || !selected.value.length) return
   if (bulkStatus.value === 'wont_do' && !bulkNote.value.trim()) {
-    toast.add({ title: 'Note required', description: 'Add a reason before accepting the risk for the selected updates.', color: 'error' })
+    toast.add({ title: 'Note required', description: 'Add a reason before marking these as Won’t do.', color: 'error' })
     return
   }
   bulkSaving.value = true
@@ -67,15 +67,15 @@ async function applyBulk() {
     })
     const failed = result.results.filter(item => item.status === 'error').length
     toast.add({
-      title: failed ? 'Bulk decision partially saved' : 'Bulk decision saved',
-      description: `${result.updated} update${result.updated === 1 ? '' : 's'} set to ${statusLabel(bulkStatus.value)}${failed ? `; ${failed} failed` : ''}.`,
+      title: failed ? 'Some updates could not be saved' : 'Updates saved',
+      description: `${result.updated} update${result.updated === 1 ? '' : 's'} marked as ${statusLabel(bulkStatus.value)}${failed ? `; ${failed} failed` : ''}.`,
       color: failed ? 'warning' : 'success'
     })
     selected.value = []
     bulkNote.value = ''
     emit('changed')
   } catch (cause) {
-    toast.add({ title: 'Bulk decision not saved', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
+    toast.add({ title: 'Could not save updates', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
   } finally {
     bulkSaving.value = false
   }
@@ -98,10 +98,10 @@ async function changeStatus(update: UpdateSummary, status: UpdateStatus) {
       method: 'PATCH',
       body: { status, note: '' }
     })
-    toast.add({ title: 'Decision saved', description: `${update.product.name} is now ${statusLabel(status)}.`, color: 'success' })
+    toast.add({ title: 'Decision saved', description: `${update.product.name} marked as ${statusLabel(status)}.`, color: 'success' })
     emit('changed')
   } catch (cause) {
-    toast.add({ title: 'Decision not saved', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
+    toast.add({ title: 'Could not save decision', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
   } finally {
     updating.value = ''
   }
@@ -134,7 +134,7 @@ function evidenceIDs(update: UpdateSummary) {
             <label for="bulk-note" class="sr-only">Bulk decision note</label>
             <input id="bulk-note" v-model="bulkNote" type="text" maxlength="2000" placeholder="Note (required for Won’t do)">
           </div>
-          <UButton type="button" :loading="bulkSaving" @click="applyBulk">Apply to selected</UButton>
+          <UButton type="button" :loading="bulkSaving" :disabled="bulkSaving" @click="applyBulk">{{ bulkSaving ? 'Applying…' : 'Apply to selected' }}</UButton>
         </div>
       </div>
       <div class="panel desktop-table" style="padding: 0; overflow: hidden">

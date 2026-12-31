@@ -76,7 +76,7 @@ onMounted(async () => {
           </NuxtLink>
         </nav>
         <div class="nav-footer">
-          <strong>Manual server snapshots only</strong>
+          <strong>Manual snapshots only</strong>
           No host agents, live telemetry, or automatic remediation.
           <div class="nav-meta">
             <span v-if="meta.version" class="mono">v{{ meta.version }}</span>
@@ -107,7 +107,7 @@ onMounted(async () => {
             </NuxtLink>
           </nav>
           <div class="nav-footer">
-            <strong>Manual server snapshots only</strong>
+            <strong>Manual snapshots only</strong>
             No host agents, live telemetry, or automatic remediation.
             <div class="nav-meta">
               <span v-if="meta.version" class="mono">v{{ meta.version }}</span>

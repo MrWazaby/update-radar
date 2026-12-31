@@ -120,11 +120,22 @@ func ensureState(app core.App, userID, updateID string) error {
 }
 
 func ensureProductStates(app core.App, userID, productID string) error {
+	product, err := app.FindRecordById("products", productID)
+	if err != nil {
+		return err
+	}
+	baseline := ""
+	if subscription, err := subscriptionFor(app, userID, productID); err == nil {
+		baseline = subscription.GetString("baseline_version")
+	}
 	records, err := app.FindRecordsByFilter("updates", "product = {:product}", "", 1000, 0, dbx.Params{"product": productID})
 	if err != nil {
 		return err
 	}
 	for _, record := range records {
+		if !baselineAllowsUpdate(baseline, record.GetString("kind"), record.GetString("target_version"), product.GetString("ecosystem")) {
+			continue
+		}
 		if err := ensureState(app, userID, record.Id); err != nil {
 			return err
 		}

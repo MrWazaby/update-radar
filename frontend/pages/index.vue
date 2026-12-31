@@ -39,10 +39,10 @@ async function checkNow() {
     const failed = result.results.filter(item => item.status === 'failed').length
     const cooldown = result.results.filter(item => item.status === 'cooldown').length
     const sourceErrors = result.results.reduce((total, item) => total + (item.sources || []).filter(source => source.status === 'failed').length, 0)
-    const parts = [`${result.results.length} product checks finished.`, `${failed} failed; ${cooldown} in cooldown.`]
-    if (sourceErrors > 0) parts.push(`${sourceErrors} source error${sourceErrors === 1 ? '' : 's'}; last known good source data is retained.`)
+    const parts = [`Checked ${result.results.length} product${result.results.length === 1 ? '' : 's'}.`, `${failed} failed; ${cooldown} in cooldown.`]
+    if (sourceErrors > 0) parts.push(`${sourceErrors} source error${sourceErrors === 1 ? '' : 's'} — showing last known good data.`)
     checkMessage.value = parts.join(' ')
-    toast.add({ title: failed ? 'Checks finished with source errors' : sourceErrors ? 'Checks finished with some source errors' : 'Manual checks finished', description: checkMessage.value, color: failed || sourceErrors ? 'warning' : 'success' })
+    toast.add({ title: failed ? 'Check finished with errors' : sourceErrors ? 'Check finished with some source errors' : 'Check complete', description: checkMessage.value, color: failed || sourceErrors ? 'warning' : 'success' })
     await load()
   } catch (cause) {
     checkMessage.value = cause instanceof ApiError ? cause.message : 'Manual checks could not be started.'
@@ -57,10 +57,10 @@ watch(refreshKey, load)
 
 <template>
   <div class="page-stack">
-    <PageHeader title="Update triage" description="Evidence in. Decisions stay yours. Severity is deterministic; Mistral analysis never overrides it.">
+    <PageHeader title="Update triage" description="Review what changed, check the evidence, and decide what to do. Severity is deterministic — AI analysis is advisory only.">
       <template #actions>
         <UButton type="button" color="neutral" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton>
-        <UButton type="button" icon="i-heroicons-arrow-path-rounded-square" :loading="checking" @click="checkNow">Check now</UButton>
+        <UButton type="button" icon="i-heroicons-arrow-path-rounded-square" :loading="checking" :disabled="checking" @click="checkNow">{{ checking ? 'Checking…' : 'Check now' }}</UButton>
       </template>
     </PageHeader>
     <ErrorAlert v-if="error" title="Dashboard unavailable" :message="error" retry-label="Try again" @retry="load" />
@@ -74,10 +74,10 @@ watch(refreshKey, load)
     <SourceHealth :sources="data.sources" :products="data.products" show-digest />
     <section aria-labelledby="queue-title">
       <div class="section-heading queue-heading">
-        <div><h2 id="queue-title">Needs attention</h2><p>Active decisions, ordered by deterministic severity and latest evidence.</p></div>
+        <div><h2 id="queue-title">Needs attention</h2><p>Updates waiting for your decision, ordered by severity and latest activity.</p></div>
         <NuxtLink to="/updates" class="text-link">All updates <AppIcon name="arrow" :size="14" /></NuxtLink>
       </div>
-      <UpdateQueue :updates="triageUpdates" :loading="loading" empty-title="No active updates" empty-description="You are caught up. New release and security evidence will appear here after a source check." @changed="load" />
+      <UpdateQueue :updates="triageUpdates" :loading="loading" empty-title="You're all caught up" empty-description="No updates need your attention right now. New releases and security fixes will appear here after the next source check." @changed="load" />
     </section>
     <ImportPanel compact @confirmed="load" />
   </div>
