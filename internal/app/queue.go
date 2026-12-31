@@ -113,7 +113,7 @@ func (s *Server) handleQueue(e *core.RequestEvent) error {
 	result := make([]map[string]any, 0, len(byID))
 	for _, record := range byID {
 		product := access.products[record.GetString("product")]
-		if record.GetString("kind") == "release" && product != nil && !baselineAllows(access.baselines[record.GetString("product")], record.GetString("target_version"), product.GetString("ecosystem")) {
+		if product != nil && !baselineAllowsUpdate(access.baselines[record.GetString("product")], record.GetString("kind"), record.GetString("target_version"), product.GetString("ecosystem")) {
 			continue
 		}
 		state := stateByUpdate[record.Id]

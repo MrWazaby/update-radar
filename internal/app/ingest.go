@@ -138,7 +138,7 @@ func ensureUpdateAudience(txApp core.App, update *core.Record, prerelease bool) 
 		if prerelease && !subscription.GetBool("include_prereleases") {
 			continue
 		}
-		if update.GetString("kind") == "release" && !baselineAllows(subscription.GetString("baseline_version"), update.GetString("target_version"), product.GetString("ecosystem")) {
+		if !baselineAllowsUpdate(subscription.GetString("baseline_version"), update.GetString("kind"), update.GetString("target_version"), product.GetString("ecosystem")) {
 			continue
 		}
 		if err := ensureState(txApp, subscription.GetString("user"), update.Id); err != nil {

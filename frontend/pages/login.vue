@@ -61,18 +61,18 @@ async function submit() {
               <span class="brand-sub">Maintenance console</span>
             </span>
           </div>
-          <h1 id="login-intro-title" style="margin-top: 48px">Maintenance decisions, with evidence attached.</h1>
-          <p>Track software releases and security exposure without giving up human control of the work.</p>
+          <h1 id="login-intro-title" style="margin-top: 48px">Know what changed. Decide what to do.</h1>
+          <p>Track software releases and security fixes with the evidence to back every decision.</p>
         </div>
         <ul class="login-points">
-          <li><AppIcon name="shield" :size="17" /><span>GitHub and Debian security evidence</span></li>
-          <li><AppIcon name="file" :size="17" /><span>Manual JSON snapshots only</span></li>
-          <li><AppIcon name="check" :size="17" /><span>Mistral analysis, never automatic remediation</span></li>
+          <li><AppIcon name="shield" :size="17" /><span>Release and security evidence from GitHub and Debian</span></li>
+          <li><AppIcon name="file" :size="17" /><span>Manual inventory snapshots — no agents, no live access</span></li>
+          <li><AppIcon name="check" :size="17" /><span>AI analysis that advises, never acts</span></li>
         </ul>
       </section>
       <section class="login-form-panel" aria-labelledby="login-form-title">
-        <h2 id="login-form-title">{{ mode === 'login' ? 'Sign in to your account' : 'Create your account' }}</h2>
-        <p>{{ mode === 'login' ? 'Open your update triage queue.' : 'Start a private subscription and snapshot workspace.' }}</p>
+        <h2 id="login-form-title">{{ mode === 'login' ? 'Sign in' : 'Create your account' }}</h2>
+        <p>{{ mode === 'login' ? 'Open your triage queue.' : 'Start tracking the software you care about.' }}</p>
         <div class="tabs" role="tablist" aria-label="Account action" style="margin-bottom: 24px">
           <button type="button" role="tab" class="tab" :class="{ active: mode === 'login' }" :aria-selected="mode === 'login'" @click="switchMode('login')">Sign in</button>
           <button type="button" role="tab" class="tab" :class="{ active: mode === 'register' }" :aria-selected="mode === 'register'" @click="switchMode('register')">Create account</button>
@@ -102,10 +102,10 @@ async function submit() {
           </label>
           <p v-if="error" class="field-error" role="alert" style="margin-bottom: 14px">{{ error }}</p>
           <UButton type="submit" block size="lg" :loading="loading" :disabled="loading">
-            {{ loading ? 'Please wait' : mode === 'login' ? 'Sign in to dashboard' : 'Create account and sign in' }}
+            {{ loading ? (mode === 'login' ? 'Signing in…' : 'Creating account…') : mode === 'login' ? 'Sign in to dashboard' : 'Create account and sign in' }}
           </UButton>
         </form>
-        <p class="field-hint" style="margin-top: 20px">Imported hosts are user-provided snapshots. Update Radar never contacts them directly.</p>
+        <p class="field-hint" style="margin-top: 20px">Host snapshots are files you upload manually. Update Radar never contacts your hosts.</p>
       </section>
     </div>
   </main>

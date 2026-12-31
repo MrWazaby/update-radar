@@ -457,6 +457,20 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; flex: 0
 .ai-qa-item { padding: 12px; border: 1px solid var(--ai-border); border-radius: 8px; background: var(--surface); }
 .ai-qa-question { margin: 0 0 6px; color: var(--ink); font-size: 13px; }
 .ai-qa-answer { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+.markdown-body { color: inherit; font-size: inherit; line-height: 1.65; overflow-wrap: anywhere; }
+.markdown-body p { margin: 0 0 8px; max-width: 68ch; }
+.markdown-body p:last-child { margin-bottom: 0; }
+.markdown-body strong { color: var(--ink); font-weight: 650; }
+.markdown-body em { font-style: italic; }
+.markdown-body code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.markdown-body a { color: var(--primary); overflow-wrap: anywhere; }
+.markdown-body ul, .markdown-body ol { margin: 6px 0 10px; padding-left: 22px; }
+.markdown-body li { margin-top: 4px; }
+.markdown-body h3, .markdown-body h4 { margin: 14px 0 6px; color: var(--ink); font-size: 14px; font-weight: 700; }
+.markdown-body h4 { font-size: 13px; }
+.markdown-body blockquote { margin: 8px 0; padding: 4px 0 4px 14px; border-left: 3px solid var(--ai-border); color: var(--muted); }
+.markdown-body blockquote p { margin: 0; }
+.markdown-body hr { margin: 14px 0; border: 0; border-top: 1px solid var(--line); }
 .ai-sources { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--ai-border); font-size: 12px; }
 .ai-sources > strong { color: var(--ink); }
 .ai-source-list { margin: 6px 0 0; padding-left: 18px; }

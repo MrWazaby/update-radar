@@ -162,15 +162,15 @@ onMounted(() => { load(); loadIntegrations() })
 
 <template>
   <div class="page-stack">
-    <PageHeader title="Notification channels" description="Deliver new release, security, and optional digest events through Ntfy or Gotify. Tests and failures are recorded with secrets redacted.">
+    <PageHeader title="Notification channels" description="Get alerted about new releases and security fixes through Ntfy or Gotify.">
       <template #actions><UButton type="button" color="neutral" variant="soft" icon="i-heroicons-arrow-path" :loading="loading" @click="load">Refresh</UButton><UButton type="button" icon="i-heroicons-plus" @click="openCreate">Add channel</UButton></template>
     </PageHeader>
-    <div class="notice"><AppIcon name="shield" :size="18" /><div><strong>Write-only secrets, protected destinations</strong><p>Tokens are encrypted with AES-256-GCM and never returned by list or detail APIs. Cloud metadata endpoints are blocked. Private and loopback receivers require the explicit administrator setting; this server currently reports <strong>{{ integrations?.private_notification_targets ? 'private targets allowed' : 'private targets blocked' }}</strong>.</p></div></div>
+    <div class="notice"><AppIcon name="shield" :size="18" /><div><strong>Secrets are encrypted and never exposed</strong><p>Tokens are stored encrypted and never returned by the API. Cloud metadata endpoints are always blocked. Private receivers require an administrator opt-in; this server currently has <strong>{{ integrations?.private_notification_targets ? 'private targets allowed' : 'private targets blocked' }}</strong>.</p></div></div>
     <ErrorAlert v-if="error" title="Notification action needs attention" :message="error" retry-label="Reload channels" @retry="load" />
     <section aria-labelledby="channels-title">
-      <div class="section-heading"><div><h2 id="channels-title">Your channels</h2><p>Subscription and channel event policies must both allow an event.</p></div><span class="badge badge-neutral">{{ channels.length }} channel{{ channels.length === 1 ? '' : 's' }}</span></div>
+      <div class="section-heading"><div><h2 id="channels-title">Your channels</h2><p>Both the subscription and the channel must allow an event for it to be delivered.</p></div><span class="badge badge-neutral">{{ channels.length }} channel{{ channels.length === 1 ? '' : 's' }}</span></div>
       <LoadingRows v-if="loading" :rows="3" label="Loading notification channels" />
-      <EmptyState v-else-if="!channels.length" title="No notification channels" description="Add an Ntfy topic or Gotify application, then send a test before relying on notifications." icon="bell"><UButton type="button" @click="openCreate">Add your first channel</UButton></EmptyState>
+      <EmptyState v-else-if="!channels.length" title="No channels yet" description="Add an Ntfy topic or Gotify application, then send a test to verify it works." icon="bell"><UButton type="button" @click="openCreate">Add your first channel</UButton></EmptyState>
       <div v-else class="stack">
         <article v-for="channel in channels" :key="channel.id" class="panel channel-card">
           <div class="channel-row">
@@ -179,15 +179,15 @@ onMounted(() => { load(); loadIntegrations() })
             <label class="check-row"><input type="checkbox" :checked="channel.enabled" :disabled="channelActionPending" @change="setEnabled(channel, $event)"><span>Enabled</span></label>
           </div>
           <div class="inline channel-policies" aria-label="Event policies"><span class="record-label">Events:</span><span class="badge" :class="channel.event_policies.release ? 'badge-healthy' : 'badge-neutral'">Releases {{ channel.event_policies.release ? 'on' : 'off' }}</span><span class="badge" :class="channel.event_policies.security ? 'badge-healthy' : 'badge-neutral'">Security {{ channel.event_policies.security ? 'on' : 'off' }}</span><span class="badge" :class="channel.event_policies.digest ? 'badge-healthy' : 'badge-neutral'">Digest {{ channel.event_policies.digest ? 'on' : 'off' }}</span></div>
-          <div class="inline"><UButton type="button" size="sm" variant="soft" :loading="testingId === channel.id" :disabled="channelActionPending" @click="testChannel(channel)">Send test</UButton><UButton type="button" size="sm" color="neutral" variant="ghost" :disabled="channelActionPending" @click="openEdit(channel)">Edit</UButton><UButton type="button" size="sm" color="error" variant="ghost" :disabled="channelActionPending" @click="() => { deleteChannel = channel }">Delete</UButton></div>
+          <div class="inline"><UButton type="button" size="sm" variant="soft" :loading="testingId === channel.id" :disabled="channelActionPending" @click="testChannel(channel)">{{ testingId === channel.id ? 'Sending…' : 'Send test' }}</UButton><UButton type="button" size="sm" color="neutral" variant="ghost" :disabled="channelActionPending" @click="openEdit(channel)">Edit</UButton><UButton type="button" size="sm" color="error" variant="ghost" :disabled="channelActionPending" @click="() => { deleteChannel = channel }">Delete</UButton></div>
         </article>
       </div>
     </section>
 
     <section aria-labelledby="deliveries-title">
-      <div class="section-heading"><div><h2 id="deliveries-title">Redacted delivery log</h2><p>Latest 100 events per channel. Response bodies, tokens, and credentialed URLs are not displayed.</p></div></div>
+      <div class="section-heading"><div><h2 id="deliveries-title">Delivery log</h2><p>Latest 100 events per channel. Sensitive values are redacted.</p></div></div>
       <LoadingRows v-if="loading" :rows="4" label="Loading delivery log" />
-      <EmptyState v-else-if="!deliveries.length" title="No deliveries yet" description="Send a test or wait for a new subscribed release or security event." icon="bell" />
+      <EmptyState v-else-if="!deliveries.length" title="No deliveries yet" description="Send a test or wait for a new release or security event." icon="bell" />
       <template v-else>
         <div class="panel desktop-table table-wrap"><table class="data-table"><thead><tr><th>Time</th><th>Channel</th><th>Event</th><th>Status</th><th>Response</th><th>Redacted detail</th></tr></thead><tbody><tr v-for="delivery in deliveries" :key="delivery.id"><td>{{ formatDate(delivery.timestamp) }}</td><td>{{ channelName(delivery.channel_id) }}</td><td><span class="badge badge-neutral">{{ delivery.event_type }}</span><NuxtLink v-if="delivery.update_id" :to="`/updates/${delivery.update_id}`" class="cell-sub text-link">Open update</NuxtLink></td><td><StateBadge kind="health" :value="delivery.status" /></td><td class="mono">{{ delivery.response_code || 'No response' }}</td><td class="break-anywhere">{{ delivery.redacted_error || 'No error recorded' }}</td></tr></tbody></table></div>
         <div class="mobile-records"><article v-for="delivery in deliveries" :key="delivery.id" class="record-card"><div class="record-row"><strong>{{ channelName(delivery.channel_id) }}</strong><StateBadge kind="health" :value="delivery.status" /></div><div class="record-row"><span class="record-label">Event</span><span class="record-value">{{ delivery.event_type }}</span></div><div class="record-row"><span class="record-label">Time</span><span class="record-value">{{ formatDate(delivery.timestamp) }}</span></div><div class="record-row"><span class="record-label">Response</span><span class="record-value mono">{{ delivery.response_code || 'No response' }}</span></div><p class="field-hint break-anywhere">{{ delivery.redacted_error || 'No error recorded' }}</p><NuxtLink v-if="delivery.update_id" :to="`/updates/${delivery.update_id}`" class="text-link">Open related update</NuxtLink></article></div>
@@ -212,14 +212,14 @@ onMounted(() => { load(); loadIntegrations() })
             <div class="field form-grid-full"><label class="check-row"><input v-model="form.enabled" type="checkbox"><span>Enable this channel<small>Disabled channels do not receive event notifications. Send test explicitly tests the receiver.</small></span></label></div>
           </div>
           <p v-if="formError" class="field-error" role="alert">{{ formError }}</p>
-          <div class="inline modal-actions"><UButton type="submit" :loading="saving">{{ editingId ? 'Save channel' : 'Create channel' }}</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="saving" @click="() => { channelOpen = false }">Cancel</UButton></div>
+          <div class="inline modal-actions"><UButton type="submit" :loading="saving" :disabled="saving">{{ saving ? 'Saving…' : editingId ? 'Save channel' : 'Create channel' }}</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="saving" @click="() => { channelOpen = false }">Cancel</UButton></div>
         </form>
       </template>
     </UModal>
 
     <UModal :open="deleteChannel !== null" :close="false" @update:open="value => { if (!value && !deleting) deleteChannel = null }">
       <template #content>
-        <div v-if="deleteChannel" class="panel modal-panel modal-small"><span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span><h2>Delete {{ deleteChannel.name }}?</h2><p>The channel and its encrypted secret reference will be removed. Previous redacted delivery records may be removed with the channel.</p><div class="inline modal-actions"><UButton type="button" color="error" :loading="deleting" @click="confirmDelete">Delete channel</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="deleting" @click="() => { deleteChannel = null }">Cancel</UButton></div></div>
+        <div v-if="deleteChannel" class="panel modal-panel modal-small"><span class="empty-state-icon"><AppIcon name="alert" :size="22" /></span><h2>Delete {{ deleteChannel.name }}?</h2><p>The channel and its encrypted secret reference will be removed. Previous redacted delivery records may be removed with the channel.</p><div class="inline modal-actions"><UButton type="button" color="error" :loading="deleting" :disabled="deleting" @click="confirmDelete">{{ deleting ? 'Deleting…' : 'Delete channel' }}</UButton><UButton type="button" color="neutral" variant="ghost" :disabled="deleting" @click="() => { deleteChannel = null }">Cancel</UButton></div></div>
       </template>
     </UModal>
   </div>
