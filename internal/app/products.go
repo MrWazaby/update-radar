@@ -192,6 +192,7 @@ func subscriptionDTO(record *core.Record) any {
 		"security_notifications": record.GetBool("security_notifications"),
 		"baseline_version":       record.GetString("baseline_version"),
 		"current_version":        record.GetString("current_version"),
+		"ignore_terms":           record.GetString("ignore_terms"),
 		"created":                formatDate(record, "created"),
 		"updated":                formatDate(record, "updated"),
 	}
@@ -208,9 +209,14 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		ReleaseNotifications  *bool   `json:"release_notifications"`
 		SecurityNotifications *bool   `json:"security_notifications"`
 		BaselineVersion       *string `json:"baseline_version"`
+		CurrentVersion        *string `json:"current_version"`
+		IgnoreTerms           *string `json:"ignore_terms"`
 	}
 	if err := e.BindBody(&body); err != nil {
 		return e.BadRequestError("Invalid subscription settings.", nil)
+	}
+	if body.IgnoreTerms != nil && len(strings.TrimSpace(*body.IgnoreTerms)) > 500 {
+		return e.BadRequestError("Ignore terms must not exceed 500 characters.", nil)
 	}
 	var subscription *core.Record
 	err = s.App.RunInTransaction(func(txApp core.App) error {
@@ -236,13 +242,29 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		} else if isNew {
 			record.Set("baseline_version", latestReleaseVersion(txApp, product))
 		}
+		if body.CurrentVersion != nil {
+			record.Set("current_version", strings.TrimSpace(*body.CurrentVersion))
+		}
 		if record.GetString("baseline_version") != "" && record.GetString("current_version") == "" {
 			record.Set("current_version", record.GetString("baseline_version"))
+		}
+		ignoreTermsChanged := false
+		if body.IgnoreTerms != nil {
+			normalized := strings.TrimSpace(*body.IgnoreTerms)
+			if record.GetString("ignore_terms") != normalized {
+				ignoreTermsChanged = true
+			}
+			record.Set("ignore_terms", normalized)
 		}
 		if err := txApp.Save(record); err != nil {
 			return err
 		}
 		subscription = record
+		if ignoreTermsChanged {
+			if err := pruneIgnoredUpdateStates(txApp, e.Auth.Id, product, record.GetString("ignore_terms")); err != nil {
+				return err
+			}
+		}
 		if err := ensureProductStates(txApp, e.Auth.Id, product.Id); err != nil {
 			return err
 		}
@@ -252,6 +274,66 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		return s.internalError(e, err)
 	}
 	return e.JSON(http.StatusOK, map[string]any{"product": productDTO(product, subscription), "subscription": subscriptionDTO(subscription)})
+}
+
+func parseIgnoreTerms(raw string) []string {
+	parts := strings.Split(raw, ",")
+	terms := make([]string, 0, len(parts))
+	for _, part := range parts {
+		term := strings.ToLower(strings.TrimSpace(part))
+		if term != "" {
+			terms = append(terms, term)
+		}
+	}
+	return terms
+}
+
+func matchesIgnoreTerms(targetVersion, title string, terms []string) bool {
+	if len(terms) == 0 {
+		return false
+	}
+	haystack := strings.ToLower(targetVersion + " " + title)
+	for _, term := range terms {
+		if strings.Contains(haystack, term) {
+			return true
+		}
+	}
+	return false
+}
+
+func pruneIgnoredUpdateStates(txApp core.App, userID string, product *core.Record, rawTerms string) error {
+	terms := parseIgnoreTerms(rawTerms)
+	if len(terms) == 0 {
+		return nil
+	}
+	updateRecords, err := txApp.FindRecordsByFilter("updates", "product = {:product}", "", 0, 0, dbx.Params{"product": product.Id})
+	if err != nil {
+		return err
+	}
+	for _, update := range updateRecords {
+		if !matchesIgnoreTerms(update.GetString("target_version"), update.GetString("title"), terms) {
+			continue
+		}
+		states, err := txApp.FindRecordsByFilter("update_states", "user = {:user} && update = {:update} && status = 'to_check'", "", 0, 0, dbx.Params{"user": userID, "update": update.Id})
+		if err != nil {
+			return err
+		}
+		for _, state := range states {
+			history, err := txApp.FindRecordsByFilter("status_history", "user = {:user} && update = {:update}", "", 0, 0, dbx.Params{"user": userID, "update": update.Id})
+			if err != nil {
+				return err
+			}
+			for _, item := range history {
+				if err := txApp.Delete(item); err != nil {
+					return err
+				}
+			}
+			if err := txApp.Delete(state); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func setBoolIfProvided(record *core.Record, field string, value *bool) {

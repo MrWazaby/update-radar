@@ -841,3 +841,86 @@ func TestBumpVersionResolvesInferiorUpdates(t *testing.T) {
 		t.Fatalf("empty version status %d, want 400", response.Status)
 	}
 }
+
+func TestIgnoreTermsFiltersAndCleansFeed(t *testing.T) {
+	environment := newTestEnvironment(t, nil)
+	owner := environment.registerAndLogin(t, "ignore@example.com")
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
+		"name": "Ignore Product", "ecosystem": "semver",
+	})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("create product status %d: %s", response.Status, response.Body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	decodeResponse(t, response, &created)
+
+	createUpdate := func(dedupe, target, title string) string {
+		t.Helper()
+		update := core.NewRecord(mustCollection(environment.server.App, "updates"))
+		update.Set("product", created.ID)
+		update.Set("title", title)
+		update.Set("kind", "release")
+		update.Set("severity", "unknown")
+		update.Set("dedupe_key", dedupe)
+		update.Set("target_version", target)
+		update.Set("first_seen", mustDateTime(time.Now().UTC()))
+		update.Set("last_seen", mustDateTime(time.Now().UTC()))
+		update.Set("evidence", []any{})
+		if err := environment.server.App.Save(update); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureState(environment.server.App, owner.UserID, update.Id); err != nil {
+			t.Fatal(err)
+		}
+		return update.Id
+	}
+	stableID := createUpdate("ignore-1", "1.0.0", "Ignore Product 1.0.0 release")
+	devID := createUpdate("ignore-2", "1.1.0-dev", "Ignore Product 1.1.0-dev release")
+	rcID := createUpdate("ignore-3", "1.2.0-rc1", "Ignore Product 1.2.0-rc1 release")
+
+	// Before setting ignore terms, all three are visible.
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	var queue struct {
+		Updates []struct {
+			ID string `json:"id"`
+		} `json:"updates"`
+	}
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 3 {
+		t.Fatalf("expected 3 updates before ignore terms, got %d", len(queue.Updates))
+	}
+
+	// Set ignore terms: dev and rc releases should be filtered from the queue.
+	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+created.ID+"/subscription", owner.Token, map[string]any{"ignore_terms": "dev, rc"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("set ignore terms status %d: %s", response.Status, response.Body)
+	}
+
+	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
+	decodeResponse(t, response, &queue)
+	if len(queue.Updates) != 1 || queue.Updates[0].ID != stableID {
+		t.Fatalf("expected only stable update after ignore terms, got %s", response.Body)
+	}
+
+	// The dev and rc states should have been pruned (only to_check states).
+	for _, id := range []string{devID, rcID} {
+		state, err := environment.server.App.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": owner.UserID, "update": id})
+		if err == nil && state != nil {
+			t.Fatalf("expected state for %s to be pruned", id)
+		}
+	}
+	// The stable update state should still exist.
+	state, err := environment.server.App.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": owner.UserID, "update": stableID})
+	if err != nil || state == nil {
+		t.Fatal("stable update state should still exist")
+	}
+
+	// Clearing ignore terms should not resurrect pruned states automatically,
+	// but the queue filter should no longer hide matching updates.
+	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+created.ID+"/subscription", owner.Token, map[string]any{"ignore_terms": ""})
+	if response.Status != http.StatusOK {
+		t.Fatalf("clear ignore terms status %d: %s", response.Status, response.Body)
+	}
+}
