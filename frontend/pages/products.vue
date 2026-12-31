@@ -415,7 +415,7 @@ onMounted(load)
         <div class="product-main">
           <div class="spread product-title-line">
             <div><h2>{{ item.name }}</h2><p>{{ item.vendor || 'Independent vendor' }} <span v-if="item.custom" class="badge badge-neutral">Custom / private</span></p></div>
-            <div class="inline"><span v-if="item.subscription?.enabled" class="badge badge-not_affected">Subscribed</span><span v-else-if="item.subscription" class="badge badge-neutral">Paused</span><span class="badge badge-neutral">{{ item.ecosystem }}</span></div>
+            <div class="inline"><span v-if="item.subscription?.enabled" class="badge badge-not_affected">Subscribed</span><span v-else-if="item.subscription" class="badge badge-neutral">Paused</span><span v-if="item.subscription?.current_version" class="badge badge-neutral mono">v{{ item.subscription.current_version }}</span><span class="badge badge-neutral">{{ item.ecosystem }}</span></div>
           </div>
           <p>{{ item.description || 'No description supplied.' }}</p>
           <dl class="product-facts">
@@ -439,6 +439,7 @@ onMounted(load)
           <summary>Subscription and notification policies</summary>
           <div class="policy-grid">
             <div class="field policy-baseline"><label :for="`baseline-${item.id}`">Baseline version</label><div class="inline"><input :id="`baseline-${item.id}`" v-model="baselineDrafts[item.id]" type="text" class="mono" maxlength="255" placeholder="Track all releases"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveBaseline(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div><p class="field-hint">Only releases and security fixes newer than this version appear in your queue. Leave empty to see everything.</p></div>
+            <div v-if="item.subscription.current_version" class="field policy-baseline"><label>Current version</label><p class="mono" style="margin:0;padding:8px 0">{{ item.subscription.current_version }}</p><p class="field-hint">The version you last bumped to. Use the "Done — bumped to" button on any release update to advance it.</p></div>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="productActionPending" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>

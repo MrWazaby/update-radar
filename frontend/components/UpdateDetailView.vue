@@ -36,6 +36,7 @@ const decisionStatus = ref<UpdateStatus>('to_check')
 const note = ref('')
 const decisionError = ref('')
 const saving = ref(false)
+const bumping = ref(false)
 const analysisLoading = ref(false)
 const analysisError = ref('')
 const questionText = ref('')
@@ -96,6 +97,27 @@ async function saveDecision() {
     decisionError.value = cause instanceof ApiError ? cause.message : 'The decision could not be saved.'
   } finally {
     saving.value = false
+  }
+}
+
+async function bumpVersion() {
+  if (bumping.value || !detail.value) return
+  const target = detail.value.update.target_version.trim()
+  if (!target) return
+  bumping.value = true
+  decisionError.value = ''
+  try {
+    await apiFetch(`/api/v1/products/${detail.value.update.product.id}/bump`, {
+      method: 'POST',
+      body: { version: target }
+    })
+    toast.add({ title: `Bumped to ${target}`, description: 'All older updates were resolved. Baseline updated.', color: 'success' })
+    await load()
+    emit('changed')
+  } catch (cause) {
+    decisionError.value = cause instanceof ApiError ? cause.message : 'The version bump could not be saved.'
+  } finally {
+    bumping.value = false
   }
 }
 
@@ -370,7 +392,9 @@ watch(() => props.updateId, () => {
             <p class="field-hint">Required for Won't do. Notes are kept in the history.</p>
           </div>
           <p v-if="decisionError" class="field-error" role="alert">{{ decisionError }}</p>
-          <UButton type="button" block :loading="saving" :disabled="saving" @click="saveDecision">{{ saving ? 'Saving…' : 'Save decision' }}</UButton>
+          <UButton v-if="detail.update.kind === 'release' && detail.update.target_version" type="button" block color="primary" variant="soft" :loading="bumping" :disabled="bumping || saving" style="margin-bottom: 10px" @click="bumpVersion">{{ bumping ? 'Bumping…' : `Done — bumped to ${detail.update.target_version}` }}</UButton>
+          <UButton type="button" block :loading="saving" :disabled="saving || bumping" @click="saveDecision">{{ saving ? 'Saving…' : 'Save decision' }}</UButton>
+          <p v-if="detail.update.kind === 'release' && detail.update.target_version" class="field-hint" style="margin-top: 8px">Bumping marks this and all older versions as done, and sets your baseline to {{ detail.update.target_version }}.</p>
           <p class="field-hint" style="margin-top: 14px">Last transition: {{ formatDate(detail.update.status_updated) }}</p>
           <NuxtLink v-if="inSlideover" :to="`/updates/${detail.update.id}`" class="button button-secondary button-full" style="margin-top: 12px">Open full detail</NuxtLink>
         </aside>

@@ -243,6 +243,7 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 	r.DELETE("/api/v1/products/{id}", s.requireUser(s.handleDeleteProduct))
 	r.PUT("/api/v1/products/{id}/subscription", s.requireUser(s.handleSubscribe))
 	r.DELETE("/api/v1/products/{id}/subscription", s.requireUser(s.handleUnsubscribe))
+	r.POST("/api/v1/products/{id}/bump", s.requireUser(s.handleBumpVersion))
 	r.GET("/api/v1/hosts", s.requireUser(s.handleHosts))
 	r.POST("/api/v1/imports/preview", s.requireUser(s.handleImportPreview))
 	r.POST("/api/v1/imports/confirm", s.requireUser(s.handleImportConfirm))
