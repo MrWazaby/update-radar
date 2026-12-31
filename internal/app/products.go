@@ -34,7 +34,7 @@ type productInput struct {
 	PURL                string   `json:"purl"`
 	Ecosystem           string   `json:"ecosystem"`
 	CVEIDs              []string `json:"cve_ids"`
-	BaselineVersion     string   `json:"baseline_version"`
+	CurrentVersion      string   `json:"current_version"`
 	DebianRelease       string   `json:"debian_release"`
 }
 
@@ -191,7 +191,6 @@ func subscriptionDTO(record *core.Record) any {
 		"include_prereleases":    record.GetBool("include_prereleases"),
 		"release_notifications":  record.GetBool("release_notifications"),
 		"security_notifications": record.GetBool("security_notifications"),
-		"baseline_version":       record.GetString("baseline_version"),
 		"current_version":        record.GetString("current_version"),
 		"ignore_terms":           record.GetString("ignore_terms"),
 		"debian_release":         record.GetString("debian_release"),
@@ -210,7 +209,6 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		IncludePrereleases    *bool   `json:"include_prereleases"`
 		ReleaseNotifications  *bool   `json:"release_notifications"`
 		SecurityNotifications *bool   `json:"security_notifications"`
-		BaselineVersion       *string `json:"baseline_version"`
 		CurrentVersion        *string `json:"current_version"`
 		IgnoreTerms           *string `json:"ignore_terms"`
 		DebianRelease         *string `json:"debian_release"`
@@ -240,19 +238,13 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		setBoolIfProvided(record, "include_prereleases", body.IncludePrereleases)
 		setBoolIfProvided(record, "release_notifications", body.ReleaseNotifications)
 		setBoolIfProvided(record, "security_notifications", body.SecurityNotifications)
-		if body.BaselineVersion != nil {
-			record.Set("baseline_version", strings.TrimSpace(*body.BaselineVersion))
-		} else if isNew {
-			record.Set("baseline_version", latestReleaseVersion(txApp, product))
-		}
 		if body.CurrentVersion != nil {
 			record.Set("current_version", strings.TrimSpace(*body.CurrentVersion))
+		} else if isNew {
+			record.Set("current_version", latestReleaseVersion(txApp, product))
 		}
 		if body.DebianRelease != nil {
 			record.Set("debian_release", strings.TrimSpace(*body.DebianRelease))
-		}
-		if record.GetString("baseline_version") != "" && record.GetString("current_version") == "" {
-			record.Set("current_version", record.GetString("baseline_version"))
 		}
 		ignoreTermsChanged := false
 		if body.IgnoreTerms != nil {
@@ -392,7 +384,6 @@ func (s *Server) handleBumpVersion(e *core.RequestEvent) error {
 	}
 	err = s.App.RunInTransaction(func(txApp core.App) error {
 		subscription.Set("current_version", newVersion)
-		subscription.Set("baseline_version", newVersion)
 		if err := txApp.Save(subscription); err != nil {
 			return err
 		}
@@ -471,14 +462,11 @@ func (s *Server) handleCreateProduct(e *core.RequestEvent) error {
 		if err != nil {
 			return err
 		}
-		baseline := strings.TrimSpace(input.BaselineVersion)
-		if baseline == "" {
-			baseline = latestReleaseVersion(txApp, record)
+		currentVersion := strings.TrimSpace(input.CurrentVersion)
+		if currentVersion == "" {
+			currentVersion = latestReleaseVersion(txApp, record)
 		}
-		subscription.Set("baseline_version", baseline)
-		if baseline != "" && subscription.GetString("current_version") == "" {
-			subscription.Set("current_version", baseline)
-		}
+		subscription.Set("current_version", currentVersion)
 		if release := strings.TrimSpace(input.DebianRelease); release != "" {
 			subscription.Set("debian_release", release)
 		}
@@ -566,8 +554,8 @@ func validateProductInput(input *productInput) error {
 	if len(input.Vendor) > 120 || len(input.Description) > 5000 || len(input.DebianSourcePackage) > 255 || len(input.CPE) > 1000 || len(input.PURL) > 1000 {
 		return errors.New("One or more product fields are too long.")
 	}
-	if len(input.BaselineVersion) > 255 {
-		return errors.New("Baseline version must not exceed 255 characters.")
+	if len(input.CurrentVersion) > 255 {
+		return errors.New("Current version must not exceed 255 characters.")
 	}
 	if input.Homepage != "" {
 		parsed, err := url.ParseRequestURI(input.Homepage)

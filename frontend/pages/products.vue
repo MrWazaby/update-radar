@@ -75,16 +75,15 @@ interface ProductForm {
   purl: string
   ecosystem: 'semver' | 'debian'
   cve_ids: string
-  baseline_version: string
+  current_version: string
   debian_release: string
 }
 
 function blankForm(): ProductForm {
-  return { name: '', vendor: '', description: '', homepage: '', repository_owner: '', repository_name: '', package_names: '', debian_source_package: '', cpe: '', purl: '', ecosystem: 'semver', cve_ids: '', baseline_version: '', debian_release: '' }
+  return { name: '', vendor: '', description: '', homepage: '', repository_owner: '', repository_name: '', package_names: '', debian_source_package: '', cpe: '', purl: '', ecosystem: 'semver', cve_ids: '', current_version: '', debian_release: '' }
 }
 
 const form = ref<ProductForm>(blankForm())
-const baselineDrafts = ref<Record<string, string>>({})
 const currentVersionDrafts = ref<Record<string, string>>({})
 const ignoreTermsDrafts = ref<Record<string, string>>({})
 const debianReleaseDrafts = ref<Record<string, string>>({})
@@ -112,7 +111,6 @@ async function load() {
   try {
     const result = await apiFetch<{ products: Product[] }>('/api/v1/products')
     products.value = result.products
-    baselineDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.baseline_version || '']))
     currentVersionDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.current_version || '']))
     ignoreTermsDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.ignore_terms || '']))
     debianReleaseDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.debian_release || '']))
@@ -176,24 +174,6 @@ async function updatePolicy(item: Product, field: 'include_prereleases' | 'relea
   }
 }
 
-async function saveBaseline(item: Product) {
-  if (updatingId.value || checkingId.value || !item.subscription) return
-  updatingId.value = item.id
-  error.value = ''
-  const baseline = (baselineDrafts.value[item.id] || '').trim()
-  try {
-    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { baseline_version: baseline } })
-    replaceProduct(result.product)
-    baselineDrafts.value[item.id] = result.product.subscription?.baseline_version || ''
-    toast.add({ title: 'Baseline saved', description: baseline ? `${item.name} now shows releases and security fixes newer than ${baseline}.` : `${item.name} now shows all releases and security fixes.`, color: 'success' })
-  } catch (cause) {
-    error.value = cause instanceof ApiError ? cause.message : 'The baseline could not be saved.'
-    await load()
-  } finally {
-    updatingId.value = ''
-  }
-}
-
 async function saveCurrentVersion(item: Product) {
   if (updatingId.value || checkingId.value || !item.subscription) return
   updatingId.value = item.id
@@ -203,7 +183,7 @@ async function saveCurrentVersion(item: Product) {
     const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { current_version: version } })
     replaceProduct(result.product)
     currentVersionDrafts.value[item.id] = result.product.subscription?.current_version || ''
-    toast.add({ title: 'Current version saved', description: version ? `${item.name} is running ${version}.` : `${item.name} current version cleared.`, color: 'success' })
+    toast.add({ title: 'Current version saved', description: version ? `${item.name} is running ${version}. Only newer releases will appear.` : `${item.name} current version cleared — all releases will appear.`, color: 'success' })
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The current version could not be saved.'
     await load()
@@ -273,7 +253,7 @@ function openCreate() {
 
 function openEdit(item: Product) {
   editingId.value = item.id
-  form.value = { name: item.name, vendor: item.vendor, description: item.description, homepage: item.homepage, repository_owner: item.repository_owner, repository_name: item.repository_name, package_names: item.package_names.join(', '), debian_source_package: item.debian_source_package, cpe: item.cpe, purl: item.purl, ecosystem: item.ecosystem, cve_ids: item.cve_ids.join(', '), baseline_version: item.subscription?.baseline_version || '', debian_release: item.subscription?.debian_release || '' }
+  form.value = { name: item.name, vendor: item.vendor, description: item.description, homepage: item.homepage, repository_owner: item.repository_owner, repository_name: item.repository_name, package_names: item.package_names.join(', '), debian_source_package: item.debian_source_package, cpe: item.cpe, purl: item.purl, ecosystem: item.ecosystem, cve_ids: item.cve_ids.join(', '), current_version: item.subscription?.current_version || '', debian_release: item.subscription?.debian_release || '' }
   formError.value = ''
   customOpen.value = true
 }
@@ -316,7 +296,7 @@ function addGitHubCandidate(candidate: GitHubCandidate) {
     homepage: candidate.homepage || candidate.url,
     repository_owner: candidate.owner,
     repository_name: candidate.name,
-    baseline_version: candidate.latest_version || ''
+    current_version: candidate.latest_version || ''
   }
   formError.value = ''
   customOpen.value = true
@@ -344,7 +324,7 @@ function addDebianCandidate(candidate: DebianCandidate) {
     package_names: candidate.name,
     debian_source_package: candidate.name,
     ecosystem: 'debian',
-    baseline_version: selected,
+    current_version: selected,
     debian_release: release
   }
   formError.value = ''
@@ -461,7 +441,7 @@ onMounted(load)
                     <select :id="`debian-version-${candidate.name}`" v-model="debianVersionDrafts[candidate.name]" class="input mono">
                       <option v-for="entry in debianVersionOptions(candidate)" :key="entry.version" :value="entry.version">{{ entry.version + (entry.suites.length ? ' · ' + entry.suites.join(', ') : '') }}</option>
                     </select>
-                    <p class="field-hint">Quick-pick a version to prefill the baseline in the add-product form.</p>
+                    <p class="field-hint">Quick-pick a version to prefill the current version in the add-product form.</p>
                   </div>
                   <p v-else class="field-hint">Debian source package</p>
                 </div>
@@ -507,7 +487,6 @@ onMounted(load)
         <details v-if="item.subscription" class="policy-details">
           <summary>Subscription and notification policies</summary>
           <div class="policy-grid">
-            <div class="field policy-baseline"><label :for="`baseline-${item.id}`">Baseline version</label><div class="inline"><input :id="`baseline-${item.id}`" v-model="baselineDrafts[item.id]" type="text" class="mono" maxlength="255" placeholder="Track all releases"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveBaseline(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div><p class="field-hint">Only releases and security fixes newer than this version appear in your queue. Leave empty to see everything.</p></div>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="productActionPending" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>
@@ -530,7 +509,7 @@ onMounted(load)
             <div class="field form-grid-full"><label for="package-names">Linux package names</label><input id="package-names" v-model="form.package_names" placeholder="package-one, package-two"><p class="field-hint">Comma-separated, up to 50. Exact names produce high-confidence import matches.</p></div>
             <div class="field"><label for="debian-source">Debian source package</label><input id="debian-source" v-model="form.debian_source_package" class="mono"></div>
             <div class="field"><label for="product-ecosystem">Version ecosystem</label><select id="product-ecosystem" v-model="form.ecosystem" class="input"><option value="semver">Semantic version</option><option value="debian">Debian version</option></select></div>
-            <div v-if="!editingId" class="field form-grid-full"><label for="product-baseline">Baseline version</label><input id="product-baseline" v-model="form.baseline_version" class="mono" maxlength="255" placeholder="e.g. 1.2.3"><p class="field-hint">Only releases and security fixes newer than this version appear in your queue. Pre-filled with the latest known version; leave empty to see everything.</p></div>
+            <div v-if="!editingId" class="field form-grid-full"><label for="product-current-version">Current version</label><input id="product-current-version" v-model="form.current_version" class="mono" maxlength="255" placeholder="e.g. 1.2.3"><p class="field-hint">The version you are running. Only newer releases appear in your queue. Pre-filled with the latest known version; leave empty to see everything.</p></div>
             <div class="field form-grid-full"><label for="product-cpe">CPE match data</label><input id="product-cpe" v-model="form.cpe" class="mono" maxlength="1000"></div>
             <div class="field form-grid-full"><label for="product-purl">PURL match data</label><input id="product-purl" v-model="form.purl" class="mono" maxlength="1000"></div>
             <div class="field form-grid-full"><label for="product-cves">Explicit CVE mappings</label><textarea id="product-cves" v-model="form.cve_ids" class="mono" placeholder="CVE-2025-0001, CVE-2025-0002" /><p class="field-hint">Comma-separated, up to 100 explicit identifiers.</p></div>

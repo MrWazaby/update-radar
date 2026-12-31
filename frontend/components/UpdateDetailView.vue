@@ -111,7 +111,7 @@ async function bumpVersion() {
       method: 'POST',
       body: { version: target }
     })
-    toast.add({ title: `Bumped to ${target}`, description: 'All older updates were resolved. Baseline updated.', color: 'success' })
+    toast.add({ title: `Bumped to ${target}`, description: 'All older updates were resolved. Current version updated.', color: 'success' })
     await load()
     emit('changed')
   } catch (cause) {
@@ -394,7 +394,7 @@ watch(() => props.updateId, () => {
           <p v-if="decisionError" class="field-error" role="alert">{{ decisionError }}</p>
           <UButton v-if="detail.update.kind === 'release' && detail.update.target_version" type="button" block color="primary" variant="soft" :loading="bumping" :disabled="bumping || saving" style="margin-bottom: 10px" @click="bumpVersion">{{ bumping ? 'Bumping…' : `Done — bumped to ${detail.update.target_version}` }}</UButton>
           <UButton type="button" block :loading="saving" :disabled="saving || bumping" @click="saveDecision">{{ saving ? 'Saving…' : 'Save decision' }}</UButton>
-          <p v-if="detail.update.kind === 'release' && detail.update.target_version" class="field-hint" style="margin-top: 8px">Bumping marks this and all older versions as done, and sets your baseline to {{ detail.update.target_version }}.</p>
+          <p v-if="detail.update.kind === 'release' && detail.update.target_version" class="field-hint" style="margin-top: 8px">Bumping marks this and all older versions as done, and sets your current version to {{ detail.update.target_version }}.</p>
           <p class="field-hint" style="margin-top: 14px">Last transition: {{ formatDate(detail.update.status_updated) }}</p>
           <NuxtLink v-if="inSlideover" :to="`/updates/${detail.update.id}`" class="button button-secondary button-full" style="margin-top: 12px">Open full detail</NuxtLink>
         </aside>

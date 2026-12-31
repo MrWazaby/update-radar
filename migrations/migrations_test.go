@@ -43,8 +43,11 @@ func TestMigrationsCreateSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if field := subscriptions.Fields.GetByName("baseline_version"); field == nil {
-		t.Error("subscriptions collection is missing the baseline_version field")
+	if field := subscriptions.Fields.GetByName("current_version"); field == nil {
+		t.Error("subscriptions collection is missing the current_version field")
+	}
+	if field := subscriptions.Fields.GetByName("baseline_version"); field != nil {
+		t.Error("subscriptions collection should not have the baseline_version field after migration")
 	}
 	channels, err := app.FindCollectionByNameOrId("notification_channels")
 	if err != nil {
