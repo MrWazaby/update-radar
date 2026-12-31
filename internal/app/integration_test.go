@@ -758,3 +758,86 @@ func TestBulkUpdateState(t *testing.T) {
 		t.Fatalf("expected a per-item error for Won't do without a note, got %s", response.Body)
 	}
 }
+
+func TestBumpVersionResolvesInferiorUpdates(t *testing.T) {
+	environment := newTestEnvironment(t, nil)
+	owner := environment.registerAndLogin(t, "bump@example.com")
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
+		"name": "Bump Product", "ecosystem": "semver", "baseline_version": "1.0.0",
+	})
+	if response.Status != http.StatusCreated {
+		t.Fatalf("create product status %d: %s", response.Status, response.Body)
+	}
+	var created struct {
+		ID           string `json:"id"`
+		Subscription struct {
+			CurrentVersion string `json:"current_version"`
+		} `json:"subscription"`
+	}
+	decodeResponse(t, response, &created)
+	if created.Subscription.CurrentVersion != "1.0.0" {
+		t.Fatalf("expected current_version 1.0.0, got %q", created.Subscription.CurrentVersion)
+	}
+
+	createUpdate := func(dedupe, target string) string {
+		t.Helper()
+		update := core.NewRecord(mustCollection(environment.server.App, "updates"))
+		update.Set("product", created.ID)
+		update.Set("title", "Release "+target)
+		update.Set("kind", "release")
+		update.Set("severity", "unknown")
+		update.Set("dedupe_key", dedupe)
+		update.Set("target_version", target)
+		update.Set("first_seen", mustDateTime(time.Now().UTC()))
+		update.Set("last_seen", mustDateTime(time.Now().UTC()))
+		update.Set("evidence", []any{})
+		if err := environment.server.App.Save(update); err != nil {
+			t.Fatal(err)
+		}
+		return update.Id
+	}
+	v1 := createUpdate("bump-1", "1.0.0")
+	v2 := createUpdate("bump-2", "2.0.0")
+	v3 := createUpdate("bump-3", "3.0.0")
+
+	// Bump to 2.0.0: v1 and v2 should be resolved, v3 stays open.
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/products/"+created.ID+"/bump", owner.Token, map[string]any{"version": "2.0.0"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("bump status %d: %s", response.Status, response.Body)
+	}
+	var bumped struct {
+		Subscription struct {
+			CurrentVersion  string `json:"current_version"`
+			BaselineVersion string `json:"baseline_version"`
+		} `json:"subscription"`
+	}
+	decodeResponse(t, response, &bumped)
+	if bumped.Subscription.CurrentVersion != "2.0.0" || bumped.Subscription.BaselineVersion != "2.0.0" {
+		t.Fatalf("expected current+baseline 2.0.0, got %+v", bumped.Subscription)
+	}
+
+	for _, tc := range []struct {
+		id       string
+		expected string
+	}{{v1, "done"}, {v2, "done"}, {v3, "to_check"}} {
+		state, err := environment.server.App.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": owner.UserID, "update": tc.id})
+		if tc.expected == "to_check" {
+			if err == nil && state.GetString("status") == "done" {
+				t.Fatalf("update %s should not be done", tc.id)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("state for %s: %v", tc.id, err)
+		}
+		if state.GetString("status") != tc.expected {
+			t.Fatalf("update %s status = %q, want %q", tc.id, state.GetString("status"), tc.expected)
+		}
+	}
+
+	// Bumping to an invalid version must fail.
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/products/"+created.ID+"/bump", owner.Token, map[string]any{"version": ""})
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("empty version status %d, want 400", response.Status)
+	}
+}

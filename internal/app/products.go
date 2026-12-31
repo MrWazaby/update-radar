@@ -15,6 +15,8 @@ import (
 
 	"github.com/MrWazaby/update-radar/internal/notify"
 	"github.com/MrWazaby/update-radar/internal/sources"
+	"github.com/MrWazaby/update-radar/internal/updates"
+	"github.com/MrWazaby/update-radar/internal/version"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -189,6 +191,7 @@ func subscriptionDTO(record *core.Record) any {
 		"release_notifications":  record.GetBool("release_notifications"),
 		"security_notifications": record.GetBool("security_notifications"),
 		"baseline_version":       record.GetString("baseline_version"),
+		"current_version":        record.GetString("current_version"),
 		"created":                formatDate(record, "created"),
 		"updated":                formatDate(record, "updated"),
 	}
@@ -233,6 +236,9 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		} else if isNew {
 			record.Set("baseline_version", latestReleaseVersion(txApp, product))
 		}
+		if record.GetString("baseline_version") != "" && record.GetString("current_version") == "" {
+			record.Set("current_version", record.GetString("baseline_version"))
+		}
 		if err := txApp.Save(record); err != nil {
 			return err
 		}
@@ -252,6 +258,67 @@ func setBoolIfProvided(record *core.Record, field string, value *bool) {
 	if value != nil {
 		record.Set(field, *value)
 	}
+}
+
+func (s *Server) handleBumpVersion(e *core.RequestEvent) error {
+	product, err := accessibleProduct(s.App, e.Request.PathValue("id"), e.Auth.Id)
+	if err != nil {
+		return e.NotFoundError("Product not found.", nil)
+	}
+	var body struct {
+		Version string `json:"version"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError("Invalid version bump request.", nil)
+	}
+	newVersion := strings.TrimSpace(body.Version)
+	if newVersion == "" || len(newVersion) > 255 {
+		return e.BadRequestError("Version must contain 1 to 255 characters.", nil)
+	}
+	subscription, err := subscriptionFor(s.App, e.Auth.Id, product.Id)
+	if err != nil {
+		return e.NotFoundError("Subscription not found.", nil)
+	}
+	ecosystem := product.GetString("ecosystem")
+	if _, err := version.Compare(newVersion, newVersion, version.Ecosystem(ecosystem)); err != nil {
+		return e.BadRequestError("Invalid version format for this product's ecosystem.", nil)
+	}
+	err = s.App.RunInTransaction(func(txApp core.App) error {
+		subscription.Set("current_version", newVersion)
+		subscription.Set("baseline_version", newVersion)
+		if err := txApp.Save(subscription); err != nil {
+			return err
+		}
+		updateRecords, err := txApp.FindRecordsByFilter("updates", "product = {:product} && target_version != ''", "", 0, 0, dbx.Params{"product": product.Id})
+		if err != nil {
+			return err
+		}
+		for _, update := range updateRecords {
+			target := strings.TrimSpace(update.GetString("target_version"))
+			if target == "" {
+				continue
+			}
+			comparison, err := version.Compare(target, newVersion, version.Ecosystem(ecosystem))
+			if err != nil || comparison > 0 {
+				continue
+			}
+			state, err := txApp.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": e.Auth.Id, "update": update.Id})
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err == nil && state.GetString("status") == string(updates.WontDo) {
+				continue
+			}
+			if _, err := applyUpdateState(txApp, e.Auth.Id, update, string(updates.Done), "Resolved by version bump to "+newVersion); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return s.internalError(e, err)
+	}
+	return e.JSON(http.StatusOK, map[string]any{"product": productDTO(product, subscription), "subscription": subscriptionDTO(subscription)})
 }
 
 func (s *Server) handleUnsubscribe(e *core.RequestEvent) error {
@@ -302,6 +369,9 @@ func (s *Server) handleCreateProduct(e *core.RequestEvent) error {
 			baseline = latestReleaseVersion(txApp, record)
 		}
 		subscription.Set("baseline_version", baseline)
+		if baseline != "" && subscription.GetString("current_version") == "" {
+			subscription.Set("current_version", baseline)
+		}
 		return txApp.Save(subscription)
 	})
 	if err != nil {
