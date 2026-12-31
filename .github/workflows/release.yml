@@ -9,6 +9,7 @@ jobs:
   verify:
     permissions:
       contents: read
+      packages: write
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ github.ref_name }}
