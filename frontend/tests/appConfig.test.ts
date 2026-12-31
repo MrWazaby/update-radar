@@ -13,3 +13,13 @@ describe('toast theme', () => {
     expect(slots?.root).toContain('ring-[var(--line)]')
   })
 })
+
+describe('loading icon', () => {
+  it('uses a bundled heroicons icon instead of the default lucide icon', async () => {
+    const { default: appConfig } = await import('~/app.config')
+    const loading = (appConfig.ui as Record<string, unknown>)?.icons as Record<string, string> | undefined
+
+    expect(loading?.loading).toBe('i-heroicons-arrow-path-20-solid')
+    expect(loading?.loading).not.toContain('lucide')
+  })
+})

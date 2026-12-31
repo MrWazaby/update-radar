@@ -4,6 +4,9 @@ export default defineAppConfig({
       primary: 'teal',
       neutral: 'slate'
     },
+    icons: {
+      loading: 'i-heroicons-arrow-path-20-solid'
+    },
     button: {
       slots: { base: 'rounded-lg font-semibold' },
       variants: { size: { md: { base: 'px-4 py-2.5' } } },

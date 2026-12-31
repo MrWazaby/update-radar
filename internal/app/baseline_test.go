@@ -20,7 +20,9 @@ func TestBaselineAllowsUpdate(t *testing.T) {
 		{name: "security fix at baseline hidden", baseline: "1.26.3-3", kind: "security", targetVersion: "1.26.3-3", ecosystem: "debian", want: false},
 		{name: "security fix below baseline hidden", baseline: "1.26.3-3", kind: "security", targetVersion: "1.22.1-9+deb12u1", ecosystem: "debian", want: false},
 		{name: "security fix from older release hidden", baseline: "1.26.3-3", kind: "security", targetVersion: "1.14.2-1+deb10u3", ecosystem: "debian", want: false},
-		{name: "security without fix version still shown", baseline: "1.26.3-3", kind: "security", targetVersion: "", ecosystem: "debian", want: true},
+		{name: "security without fix version hidden when baseline set", baseline: "1.26.3-3", kind: "security", targetVersion: "", ecosystem: "debian", want: false},
+		{name: "security without fix version shown when no baseline", baseline: "", kind: "security", targetVersion: "", ecosystem: "debian", want: true},
+		{name: "release without version shown when baseline set", baseline: "1.26.3-3", kind: "release", targetVersion: "", ecosystem: "debian", want: true},
 		{name: "review kind not filtered", baseline: "1.2.0", kind: "review", targetVersion: "1.0.0", ecosystem: "semver", want: true},
 		{name: "unknown kind not filtered", baseline: "1.2.0", kind: "other", targetVersion: "1.0.0", ecosystem: "semver", want: true},
 	}

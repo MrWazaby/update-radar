@@ -25,7 +25,23 @@ func baselineAllowsUpdate(baseline, kind, targetVersion, ecosystem string) bool 
 	if kind != "release" && kind != "security" {
 		return true
 	}
-	return baselineAllows(baseline, targetVersion, ecosystem)
+	baseline = strings.TrimSpace(baseline)
+	targetVersion = strings.TrimSpace(targetVersion)
+	if baseline == "" {
+		return true
+	}
+	if targetVersion == "" {
+		// When a baseline is set, hide security updates with no fix version.
+		// These come from Debian findings with fixed_version "0" (no fix
+		// recorded) across every release in the tracker, and cannot be
+		// compared against the baseline. Releases always carry a version.
+		return kind == "release"
+	}
+	comparison, err := version.Compare(targetVersion, baseline, version.Ecosystem(ecosystem))
+	if err != nil {
+		return true
+	}
+	return comparison > 0
 }
 
 func latestReleaseVersion(txApp core.App, product *core.Record) string {
