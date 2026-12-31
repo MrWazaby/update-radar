@@ -150,7 +150,7 @@ func (s *Server) backfillReleases(txApp core.App, userID, productID string) erro
 		if release.GetBool("draft") || release.GetBool("prerelease") && !subscription.GetBool("include_prereleases") {
 			continue
 		}
-		if !baselineAllows(subscription.GetString("baseline_version"), release.GetString("normalized_version"), product.GetString("ecosystem")) {
+		if !baselineAllows(subscription.GetString("current_version"), release.GetString("normalized_version"), product.GetString("ecosystem")) {
 			continue
 		}
 		previous, err := previousReleaseVersion(txApp, product, release)

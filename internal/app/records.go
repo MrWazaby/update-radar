@@ -128,7 +128,7 @@ func ensureProductStates(app core.App, userID, productID string) error {
 	ignoreTerms := []string{}
 	debianRelease := ""
 	if subscription, err := subscriptionFor(app, userID, productID); err == nil {
-		baseline = subscription.GetString("baseline_version")
+		baseline = subscription.GetString("current_version")
 		ignoreTerms = parseIgnoreTerms(subscription.GetString("ignore_terms"))
 		debianRelease = subscription.GetString("debian_release")
 	}

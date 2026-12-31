@@ -26,18 +26,18 @@ type HostImpact struct {
 }
 
 type userAccess struct {
-	products       map[string]*core.Record
-	productIDs     map[string]bool
-	subscribed     map[string]bool
-	baselines      map[string]string
-	ignoreTerms    map[string][]string
-	debianRelease  map[string]string
-	hosts          []*core.Record
-	hostsByProduct map[string][]HostImpact
+	products        map[string]*core.Record
+	productIDs      map[string]bool
+	subscribed      map[string]bool
+	currentVersions map[string]string
+	ignoreTerms     map[string][]string
+	debianRelease   map[string]string
+	hosts           []*core.Record
+	hostsByProduct  map[string][]HostImpact
 }
 
 func loadUserAccess(app core.App, userID string) (*userAccess, error) {
-	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, baselines: map[string]string{}, ignoreTerms: map[string][]string{}, debianRelease: map[string]string{}, hostsByProduct: map[string][]HostImpact{}}
+	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, currentVersions: map[string]string{}, ignoreTerms: map[string][]string{}, debianRelease: map[string]string{}, hostsByProduct: map[string][]HostImpact{}}
 	products, err := app.FindRecordsByFilter("products", "enabled = true && (owner = '' || owner = {:user})", "", 500, 0, dbx.Params{"user": userID})
 	if err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ func loadUserAccess(app core.App, userID string) (*userAccess, error) {
 		if access.products[productID] != nil {
 			access.productIDs[productID] = true
 			access.subscribed[productID] = true
-			access.baselines[productID] = subscription.GetString("baseline_version")
+			access.currentVersions[productID] = subscription.GetString("current_version")
 			access.ignoreTerms[productID] = parseIgnoreTerms(subscription.GetString("ignore_terms"))
 			access.debianRelease[productID] = subscription.GetString("debian_release")
 		}
@@ -117,7 +117,7 @@ func (s *Server) handleQueue(e *core.RequestEvent) error {
 	result := make([]map[string]any, 0, len(byID))
 	for _, record := range byID {
 		product := access.products[record.GetString("product")]
-		if product != nil && !baselineAllowsUpdate(access.baselines[record.GetString("product")], record.GetString("kind"), record.GetString("target_version"), product.GetString("ecosystem")) {
+		if product != nil && !baselineAllowsUpdate(access.currentVersions[record.GetString("product")], record.GetString("kind"), record.GetString("target_version"), product.GetString("ecosystem")) {
 			continue
 		}
 		if matchesIgnoreTerms(record.GetString("target_version"), record.GetString("title"), access.ignoreTerms[record.GetString("product")]) {

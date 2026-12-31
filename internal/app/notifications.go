@@ -258,7 +258,7 @@ func (s *Server) notifyUpdate(updateID string) error {
 		if eventType == "release" && !subscription.GetBool("release_notifications") || eventType == "security" && !subscription.GetBool("security_notifications") {
 			continue
 		}
-		if !baselineAllowsUpdate(subscription.GetString("baseline_version"), update.GetString("kind"), update.GetString("target_version"), product.GetString("ecosystem")) {
+		if !baselineAllowsUpdate(subscription.GetString("current_version"), update.GetString("kind"), update.GetString("target_version"), product.GetString("ecosystem")) {
 			continue
 		}
 		channels, err := s.App.FindRecordsByFilter("notification_channels", "user = {:user} && enabled = true", "", 100, 0, dbx.Params{"user": subscription.GetString("user")})
@@ -356,7 +356,7 @@ func (s *Server) runDigest(ctx context.Context) (resultErr error) {
 				if err != nil {
 					continue
 				}
-				if !baselineAllowsUpdate(subscription.GetString("baseline_version"), kind, update.GetString("target_version"), product.GetString("ecosystem")) {
+				if !baselineAllowsUpdate(subscription.GetString("current_version"), kind, update.GetString("target_version"), product.GetString("ecosystem")) {
 					continue
 				}
 				byID[update.Id] = update

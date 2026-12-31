@@ -575,7 +575,7 @@ func TestDiscoverProductsSearchesGitHubAndDebian(t *testing.T) {
 	}
 }
 
-func TestBaselineVersionFiltersReleaseUpdates(t *testing.T) {
+func TestCurrentVersionFiltersReleaseUpdates(t *testing.T) {
 	github := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(writer, `[
@@ -586,11 +586,11 @@ func TestBaselineVersionFiltersReleaseUpdates(t *testing.T) {
 	}))
 	defer github.Close()
 	environment := newTestEnvironment(t, func(config *Config) { config.GitHubBaseURL = github.URL })
-	owner := environment.registerAndLogin(t, "baseline@example.com")
+	owner := environment.registerAndLogin(t, "current@example.com")
 
 	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
 		"name": "Headscale", "repository_owner": "headscale", "repository_name": "headscale",
-		"ecosystem": "semver", "baseline_version": "1.1.0",
+		"ecosystem": "semver", "current_version": "1.1.0",
 	})
 	if response.Status != http.StatusCreated {
 		t.Fatalf("create product status %d: %s", response.Status, response.Body)
@@ -598,12 +598,12 @@ func TestBaselineVersionFiltersReleaseUpdates(t *testing.T) {
 	var created struct {
 		ID           string `json:"id"`
 		Subscription struct {
-			BaselineVersion string `json:"baseline_version"`
+			CurrentVersion string `json:"current_version"`
 		} `json:"subscription"`
 	}
 	decodeResponse(t, response, &created)
-	if created.Subscription.BaselineVersion != "1.1.0" {
-		t.Fatalf("expected baseline 1.1.0, got %q", created.Subscription.BaselineVersion)
+	if created.Subscription.CurrentVersion != "1.1.0" {
+		t.Fatalf("expected current_version 1.1.0, got %q", created.Subscription.CurrentVersion)
 	}
 
 	if err := environment.server.ingestGitHub(context.Background(), created.ID); err != nil {
@@ -619,18 +619,18 @@ func TestBaselineVersionFiltersReleaseUpdates(t *testing.T) {
 	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
 	decodeResponse(t, response, &queue)
 	if len(queue.Updates) != 1 || queue.Updates[0].TargetVersion != "v1.2.0" {
-		t.Fatalf("expected only the v1.2.0 release above the baseline, got %s", response.Body)
+		t.Fatalf("expected only the v1.2.0 release above the current version, got %s", response.Body)
 	}
 
-	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+created.ID+"/subscription", owner.Token, map[string]any{"baseline_version": ""})
+	response = environment.jsonRequest(t, http.MethodPut, "/api/v1/products/"+created.ID+"/subscription", owner.Token, map[string]any{"current_version": ""})
 	if response.Status != http.StatusOK {
-		t.Fatalf("clear baseline status %d: %s", response.Status, response.Body)
+		t.Fatalf("clear current version status %d: %s", response.Status, response.Body)
 	}
 	queue.Updates = nil
 	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
 	decodeResponse(t, response, &queue)
 	if len(queue.Updates) != 3 {
-		t.Fatalf("expected all 3 releases after clearing the baseline, got %s", response.Body)
+		t.Fatalf("expected all 3 releases after clearing the current version, got %s", response.Body)
 	}
 
 	response = environment.jsonRequest(t, http.MethodDelete, "/api/v1/products/"+created.ID+"/subscription", owner.Token, nil)
@@ -643,18 +643,18 @@ func TestBaselineVersionFiltersReleaseUpdates(t *testing.T) {
 	}
 	var resubscribed struct {
 		Subscription struct {
-			BaselineVersion string `json:"baseline_version"`
+			CurrentVersion string `json:"current_version"`
 		} `json:"subscription"`
 	}
 	decodeResponse(t, response, &resubscribed)
-	if resubscribed.Subscription.BaselineVersion != "v1.2.0" {
-		t.Fatalf("expected default baseline v1.2.0, got %q", resubscribed.Subscription.BaselineVersion)
+	if resubscribed.Subscription.CurrentVersion != "v1.2.0" {
+		t.Fatalf("expected default current_version v1.2.0, got %q", resubscribed.Subscription.CurrentVersion)
 	}
 	queue.Updates = nil
 	response = environment.jsonRequest(t, http.MethodGet, "/api/v1/queue", owner.Token, nil)
 	decodeResponse(t, response, &queue)
 	if len(queue.Updates) != 0 {
-		t.Fatalf("expected no releases at the latest baseline, got %s", response.Body)
+		t.Fatalf("expected no releases at the latest current version, got %s", response.Body)
 	}
 }
 
@@ -763,7 +763,7 @@ func TestBumpVersionResolvesInferiorUpdates(t *testing.T) {
 	environment := newTestEnvironment(t, nil)
 	owner := environment.registerAndLogin(t, "bump@example.com")
 	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
-		"name": "Bump Product", "ecosystem": "semver", "baseline_version": "1.0.0",
+		"name": "Bump Product", "ecosystem": "semver", "current_version": "1.0.0",
 	})
 	if response.Status != http.StatusCreated {
 		t.Fatalf("create product status %d: %s", response.Status, response.Body)
@@ -807,13 +807,12 @@ func TestBumpVersionResolvesInferiorUpdates(t *testing.T) {
 	}
 	var bumped struct {
 		Subscription struct {
-			CurrentVersion  string `json:"current_version"`
-			BaselineVersion string `json:"baseline_version"`
+			CurrentVersion string `json:"current_version"`
 		} `json:"subscription"`
 	}
 	decodeResponse(t, response, &bumped)
-	if bumped.Subscription.CurrentVersion != "2.0.0" || bumped.Subscription.BaselineVersion != "2.0.0" {
-		t.Fatalf("expected current+baseline 2.0.0, got %+v", bumped.Subscription)
+	if bumped.Subscription.CurrentVersion != "2.0.0" {
+		t.Fatalf("expected current_version 2.0.0, got %+v", bumped.Subscription)
 	}
 
 	for _, tc := range []struct {
