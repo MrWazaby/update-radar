@@ -148,7 +148,7 @@ async function setEnabled(item: Product, event: Event) {
   const enabled = (event.target as HTMLInputElement).checked
   updatingId.value = item.id
   try {
-    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, enabled } })
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { enabled } })
     replaceProduct(result.product)
     toast.add({ title: enabled ? 'Subscription enabled' : 'Subscription paused', description: `${item.name} policies were preserved.`, color: 'success' })
   } catch (cause) {
@@ -165,7 +165,7 @@ async function updatePolicy(item: Product, field: 'include_prereleases' | 'relea
   updatingId.value = item.id
   error.value = ''
   try {
-    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, [field]: value } })
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { [field]: value } })
     replaceProduct(result.product)
     toast.add({ title: 'Subscription policy saved', description: `${item.name} notification policy updated.`, color: 'success' })
   } catch (cause) {
@@ -182,7 +182,7 @@ async function saveBaseline(item: Product) {
   error.value = ''
   const baseline = (baselineDrafts.value[item.id] || '').trim()
   try {
-    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, baseline_version: baseline } })
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { baseline_version: baseline } })
     replaceProduct(result.product)
     baselineDrafts.value[item.id] = result.product.subscription?.baseline_version || ''
     toast.add({ title: 'Baseline saved', description: baseline ? `${item.name} now shows releases and security fixes newer than ${baseline}.` : `${item.name} now shows all releases and security fixes.`, color: 'success' })
@@ -200,7 +200,7 @@ async function saveCurrentVersion(item: Product) {
   error.value = ''
   const version = (currentVersionDrafts.value[item.id] || '').trim()
   try {
-    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, current_version: version } })
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { current_version: version } })
     replaceProduct(result.product)
     currentVersionDrafts.value[item.id] = result.product.subscription?.current_version || ''
     toast.add({ title: 'Current version saved', description: version ? `${item.name} is running ${version}.` : `${item.name} current version cleared.`, color: 'success' })
@@ -218,7 +218,7 @@ async function saveIgnoreTerms(item: Product) {
   error.value = ''
   const terms = (ignoreTermsDrafts.value[item.id] || '').trim()
   try {
-    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, ignore_terms: terms } })
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ignore_terms: terms } })
     replaceProduct(result.product)
     ignoreTermsDrafts.value[item.id] = result.product.subscription?.ignore_terms || ''
     toast.add({ title: 'Ignore terms saved', description: terms ? `${item.name} hides releases matching: ${terms}.` : `${item.name} no longer ignores any releases.`, color: 'success' })
@@ -236,7 +236,7 @@ async function saveDebianRelease(item: Product) {
   error.value = ''
   const release = (debianReleaseDrafts.value[item.id] || '').trim()
   try {
-    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, debian_release: release } })
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { debian_release: release } })
     replaceProduct(result.product)
     debianReleaseDrafts.value[item.id] = result.product.subscription?.debian_release || ''
     toast.add({ title: 'Debian release saved', description: release ? `${item.name} only shows ${release} security findings.` : `${item.name} shows security findings from all releases.`, color: 'success' })
@@ -479,7 +479,7 @@ onMounted(load)
         <div class="product-main">
           <div class="spread product-title-line">
             <div><h2>{{ item.name }}</h2><p>{{ item.vendor || 'Independent vendor' }} <span v-if="item.custom" class="badge badge-neutral">Custom / private</span></p></div>
-            <div class="inline"><span v-if="item.subscription?.enabled" class="badge badge-not_affected">Subscribed</span><span v-else-if="item.subscription" class="badge badge-neutral">Paused</span><span v-if="item.subscription?.current_version" class="badge badge-neutral mono">v{{ item.subscription.current_version }}</span><span class="badge badge-neutral">{{ item.ecosystem }}</span></div>
+            <div class="inline"><span v-if="item.subscription?.enabled" class="badge badge-not_affected">Subscribed</span><span v-else-if="item.subscription" class="badge badge-neutral">Paused</span><span v-if="item.subscription?.current_version" class="badge badge-neutral mono">{{ item.subscription.current_version.startsWith('v') ? item.subscription.current_version : 'v' + item.subscription.current_version }}</span><span class="badge badge-neutral">{{ item.ecosystem }}</span></div>
           </div>
           <p>{{ item.description || 'No description supplied.' }}</p>
           <dl class="product-facts">
