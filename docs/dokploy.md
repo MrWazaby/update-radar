@@ -29,16 +29,24 @@ Consequences for deployment:
 
 ## Option A — Deploy the prebuilt image (recommended)
 
-No build happens on your VPS; Dokploy pulls the image published by the tag
-pipeline.
+No build happens on your VPS; Dokploy pulls a published image.
+
+Available tags:
+
+| Tag | Published by | Purpose |
+|---|---|---|
+| `dev` | Every push to `main` (CI workflow) | Latest development build; use this to track `main` without building on your VPS |
+| `sha-<short-sha>` | Every push to `main` (CI workflow) | Immutable snapshot of a specific commit |
+| `latest` | Tagged releases | Latest stable release |
+| `vX.Y.Z` | Tagged releases | Exact stable release |
 
 1. Dokploy dashboard → **Create Project** (for example `update-radar`) →
    **Create Service** → **Application**.
-2. **Provider: Docker** → image `ghcr.io/mrwazaby/update-radar`, tag `latest`
-   (or pin an exact version such as `v0.1.0`).
+2. **Provider: Docker** → image `ghcr.io/mrwazaby/update-radar`, tag `dev`
+   (to track `main`) or `latest` / `vX.Y.Z` (for stable releases).
 3. If the package is private, fill in the registry credentials: your GitHub
    username and a personal access token with `read:packages`. Packages
-   published by the tag workflow inherit the repository's visibility; you can
+   published by the workflows inherit the repository's visibility; you can
    also change the package visibility in the GitHub package settings.
 4. Continue with [Environment variables](#environment-variables),
    [Port, domain, and HTTPS](#port-domain-and-https), and
@@ -131,14 +139,18 @@ manually.
 
 ## Updating the app
 
-- **Option A:** tag a new release (`git tag v0.2.0 && git push origin v0.2.0`).
-  The tag workflow verifies the build, creates the GitHub Release, and pushes
-  the new image. In Dokploy, either pull the new `latest` and redeploy, or
-  change the image tag to the new version and redeploy.
+- **Option A with `dev` tag:** push to `main`. The CI workflow builds and
+  pushes a new `:dev` image. In Dokploy, click **Redeploy** — it pulls the
+  fresh `:dev` image. No VPS build needed.
+- **Option A with release tags:** tag a new release
+  (`git tag v0.2.0 && git push origin v0.2.0`). The tag workflow verifies the
+  build, creates the GitHub Release, and pushes the new image. In Dokploy,
+  either pull the new `latest` and redeploy, or change the image tag to the
+  new version and redeploy.
 - **Option B:** push to `main`, then click **Redeploy** in Dokploy (or enable
-  auto-deploy in the Git settings).
+  auto-deploy in the Git settings). The VPS builds from source.
 
-Data persists in the volume in both cases.
+Data persists in the volume in all cases.
 
 ## Backups
 
