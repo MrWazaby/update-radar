@@ -18,6 +18,7 @@ export interface Subscription {
   baseline_version?: string
   current_version?: string
   ignore_terms?: string
+  debian_release?: string
   created: string
   updated: string
 }

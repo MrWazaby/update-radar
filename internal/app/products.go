@@ -35,6 +35,7 @@ type productInput struct {
 	Ecosystem           string   `json:"ecosystem"`
 	CVEIDs              []string `json:"cve_ids"`
 	BaselineVersion     string   `json:"baseline_version"`
+	DebianRelease       string   `json:"debian_release"`
 }
 
 var (
@@ -193,6 +194,7 @@ func subscriptionDTO(record *core.Record) any {
 		"baseline_version":       record.GetString("baseline_version"),
 		"current_version":        record.GetString("current_version"),
 		"ignore_terms":           record.GetString("ignore_terms"),
+		"debian_release":         record.GetString("debian_release"),
 		"created":                formatDate(record, "created"),
 		"updated":                formatDate(record, "updated"),
 	}
@@ -211,6 +213,7 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		BaselineVersion       *string `json:"baseline_version"`
 		CurrentVersion        *string `json:"current_version"`
 		IgnoreTerms           *string `json:"ignore_terms"`
+		DebianRelease         *string `json:"debian_release"`
 	}
 	if err := e.BindBody(&body); err != nil {
 		return e.BadRequestError("Invalid subscription settings.", nil)
@@ -245,6 +248,9 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		if body.CurrentVersion != nil {
 			record.Set("current_version", strings.TrimSpace(*body.CurrentVersion))
 		}
+		if body.DebianRelease != nil {
+			record.Set("debian_release", strings.TrimSpace(*body.DebianRelease))
+		}
 		if record.GetString("baseline_version") != "" && record.GetString("current_version") == "" {
 			record.Set("current_version", record.GetString("baseline_version"))
 		}
@@ -274,6 +280,25 @@ func (s *Server) handleSubscribe(e *core.RequestEvent) error {
 		return s.internalError(e, err)
 	}
 	return e.JSON(http.StatusOK, map[string]any{"product": productDTO(product, subscription), "subscription": subscriptionDTO(subscription)})
+}
+
+func matchesDebianRelease(update *core.Record, release string) bool {
+	release = strings.TrimSpace(strings.ToLower(release))
+	if release == "" {
+		return true
+	}
+	evidence := evidenceFromRecord(update)
+	hasDebianEvidence := false
+	for _, item := range evidence {
+		if item.Source != "debian" && item.Kind != "debian" {
+			continue
+		}
+		hasDebianEvidence = true
+		if strings.EqualFold(strings.TrimSpace(item.Release), release) {
+			return true
+		}
+	}
+	return !hasDebianEvidence
 }
 
 func parseIgnoreTerms(raw string) []string {
@@ -453,6 +478,9 @@ func (s *Server) handleCreateProduct(e *core.RequestEvent) error {
 		subscription.Set("baseline_version", baseline)
 		if baseline != "" && subscription.GetString("current_version") == "" {
 			subscription.Set("current_version", baseline)
+		}
+		if release := strings.TrimSpace(input.DebianRelease); release != "" {
+			subscription.Set("debian_release", release)
 		}
 		return txApp.Save(subscription)
 	})

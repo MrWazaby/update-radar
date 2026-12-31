@@ -144,6 +144,9 @@ func ensureUpdateAudience(txApp core.App, update *core.Record, prerelease bool) 
 		if matchesIgnoreTerms(update.GetString("target_version"), update.GetString("title"), parseIgnoreTerms(subscription.GetString("ignore_terms"))) {
 			continue
 		}
+		if !matchesDebianRelease(update, subscription.GetString("debian_release")) {
+			continue
+		}
 		if err := ensureState(txApp, subscription.GetString("user"), update.Id); err != nil {
 			return err
 		}
