@@ -176,3 +176,4 @@ off-server.
 | Image pull fails with 403/401 | Package is private; add GHCR credentials or make the package public |
 | Sources show stale/failed data | Outbound 443 blocked, or DNS issues; optionally add `GITHUB_TOKEN` for GitHub rate limits |
 | Option B build fails at the frontend step | Builder needs ~4 GB RAM; upgrade the VPS or add swap |
+| Option B build hangs on `npm ci` | The Dockerfile must use the pinned Node.js version (`22.24.0`). Pull the latest image or redeploy after updating the repository — older Dockerfile revisions used a newer Node whose bundled npm could stall on the lockfile. Also ensure outbound HTTPS (443) to `registry.npmjs.org` is open on the VPS |
