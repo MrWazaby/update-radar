@@ -84,6 +84,8 @@ function blankForm(): ProductForm {
 
 const form = ref<ProductForm>(blankForm())
 const baselineDrafts = ref<Record<string, string>>({})
+const currentVersionDrafts = ref<Record<string, string>>({})
+const ignoreTermsDrafts = ref<Record<string, string>>({})
 const filteredProducts = computed(() => {
   const needle = q.value.trim().toLowerCase()
   return products.value.filter(item => {
@@ -109,6 +111,8 @@ async function load() {
     const result = await apiFetch<{ products: Product[] }>('/api/v1/products')
     products.value = result.products
     baselineDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.baseline_version || '']))
+    currentVersionDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.current_version || '']))
+    ignoreTermsDrafts.value = Object.fromEntries(result.products.map(item => [item.id, item.subscription?.ignore_terms || '']))
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The product catalog could not be loaded.'
   } finally {
@@ -181,6 +185,42 @@ async function saveBaseline(item: Product) {
     toast.add({ title: 'Baseline saved', description: baseline ? `${item.name} now shows releases and security fixes newer than ${baseline}.` : `${item.name} now shows all releases and security fixes.`, color: 'success' })
   } catch (cause) {
     error.value = cause instanceof ApiError ? cause.message : 'The baseline could not be saved.'
+    await load()
+  } finally {
+    updatingId.value = ''
+  }
+}
+
+async function saveCurrentVersion(item: Product) {
+  if (updatingId.value || checkingId.value || !item.subscription) return
+  updatingId.value = item.id
+  error.value = ''
+  const version = (currentVersionDrafts.value[item.id] || '').trim()
+  try {
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, current_version: version } })
+    replaceProduct(result.product)
+    currentVersionDrafts.value[item.id] = result.product.subscription?.current_version || ''
+    toast.add({ title: 'Current version saved', description: version ? `${item.name} is running ${version}.` : `${item.name} current version cleared.`, color: 'success' })
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The current version could not be saved.'
+    await load()
+  } finally {
+    updatingId.value = ''
+  }
+}
+
+async function saveIgnoreTerms(item: Product) {
+  if (updatingId.value || checkingId.value || !item.subscription) return
+  updatingId.value = item.id
+  error.value = ''
+  const terms = (ignoreTermsDrafts.value[item.id] || '').trim()
+  try {
+    const result = await apiFetch<{ product: Product }>(`/api/v1/products/${item.id}/subscription`, { method: 'PUT', body: { ...item.subscription, ignore_terms: terms } })
+    replaceProduct(result.product)
+    ignoreTermsDrafts.value[item.id] = result.product.subscription?.ignore_terms || ''
+    toast.add({ title: 'Ignore terms saved', description: terms ? `${item.name} hides releases matching: ${terms}.` : `${item.name} no longer ignores any releases.`, color: 'success' })
+  } catch (cause) {
+    error.value = cause instanceof ApiError ? cause.message : 'The ignore terms could not be saved.'
     await load()
   } finally {
     updatingId.value = ''
@@ -439,7 +479,8 @@ onMounted(load)
           <summary>Subscription and notification policies</summary>
           <div class="policy-grid">
             <div class="field policy-baseline"><label :for="`baseline-${item.id}`">Baseline version</label><div class="inline"><input :id="`baseline-${item.id}`" v-model="baselineDrafts[item.id]" type="text" class="mono" maxlength="255" placeholder="Track all releases"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveBaseline(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div><p class="field-hint">Only releases and security fixes newer than this version appear in your queue. Leave empty to see everything.</p></div>
-            <div v-if="item.subscription.current_version" class="field policy-baseline"><label>Current version</label><p class="mono" style="margin:0;padding:8px 0">{{ item.subscription.current_version }}</p><p class="field-hint">The version you last bumped to. Use the "Done — bumped to" button on any release update to advance it.</p></div>
+            <div class="field policy-baseline"><label :for="`current-version-${item.id}`">Current version</label><div class="inline"><input :id="`current-version-${item.id}`" v-model="currentVersionDrafts[item.id]" type="text" class="mono" maxlength="255" placeholder="Not set"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveCurrentVersion(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div><p class="field-hint">The version you are running. Set it here or use the "Done — bumped to" button on any release update.</p></div>
+            <div class="field policy-baseline"><label :for="`ignore-terms-${item.id}`">Ignore release terms</label><div class="inline"><input :id="`ignore-terms-${item.id}`" v-model="ignoreTermsDrafts[item.id]" type="text" class="mono" maxlength="500" placeholder="rc, dev, beta"><UButton type="button" size="sm" color="neutral" variant="soft" :loading="updatingId === item.id" :disabled="productActionPending" @click="saveIgnoreTerms(item)">{{ updatingId === item.id ? 'Saving…' : 'Save' }}</UButton></div><p class="field-hint">Comma-separated, case-insensitive. Releases containing any of these terms are hidden from your feed (e.g. <span class="mono">rc, dev</span> hides -rc1 and -dev builds). Existing matching updates are removed when saved.</p></div>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.include_prereleases" :disabled="productActionPending" @change="updatePolicy(item, 'include_prereleases', $event)"><span>Include prereleases<small>Drafts remain excluded.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.release_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'release_notifications', $event)"><span>Release notifications<small>Respect channel event policies.</small></span></label>
             <label class="check-row"><input type="checkbox" :checked="item.subscription.security_notifications" :disabled="productActionPending" @change="updatePolicy(item, 'security_notifications', $event)"><span>Security notifications<small>CVE and Debian findings.</small></span></label>

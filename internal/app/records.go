@@ -125,8 +125,10 @@ func ensureProductStates(app core.App, userID, productID string) error {
 		return err
 	}
 	baseline := ""
+	ignoreTerms := []string{}
 	if subscription, err := subscriptionFor(app, userID, productID); err == nil {
 		baseline = subscription.GetString("baseline_version")
+		ignoreTerms = parseIgnoreTerms(subscription.GetString("ignore_terms"))
 	}
 	records, err := app.FindRecordsByFilter("updates", "product = {:product}", "", 1000, 0, dbx.Params{"product": productID})
 	if err != nil {
@@ -134,6 +136,9 @@ func ensureProductStates(app core.App, userID, productID string) error {
 	}
 	for _, record := range records {
 		if !baselineAllowsUpdate(baseline, record.GetString("kind"), record.GetString("target_version"), product.GetString("ecosystem")) {
+			continue
+		}
+		if matchesIgnoreTerms(record.GetString("target_version"), record.GetString("title"), ignoreTerms) {
 			continue
 		}
 		if err := ensureState(app, userID, record.Id); err != nil {

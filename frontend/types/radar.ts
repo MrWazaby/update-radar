@@ -17,6 +17,7 @@ export interface Subscription {
   security_notifications: boolean
   baseline_version?: string
   current_version?: string
+  ignore_terms?: string
   created: string
   updated: string
 }

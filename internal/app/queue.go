@@ -30,12 +30,13 @@ type userAccess struct {
 	productIDs     map[string]bool
 	subscribed     map[string]bool
 	baselines      map[string]string
+	ignoreTerms    map[string][]string
 	hosts          []*core.Record
 	hostsByProduct map[string][]HostImpact
 }
 
 func loadUserAccess(app core.App, userID string) (*userAccess, error) {
-	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, baselines: map[string]string{}, hostsByProduct: map[string][]HostImpact{}}
+	access := &userAccess{products: map[string]*core.Record{}, productIDs: map[string]bool{}, subscribed: map[string]bool{}, baselines: map[string]string{}, ignoreTerms: map[string][]string{}, hostsByProduct: map[string][]HostImpact{}}
 	products, err := app.FindRecordsByFilter("products", "enabled = true && (owner = '' || owner = {:user})", "", 500, 0, dbx.Params{"user": userID})
 	if err != nil {
 		return nil, err
@@ -53,6 +54,7 @@ func loadUserAccess(app core.App, userID string) (*userAccess, error) {
 			access.productIDs[productID] = true
 			access.subscribed[productID] = true
 			access.baselines[productID] = subscription.GetString("baseline_version")
+			access.ignoreTerms[productID] = parseIgnoreTerms(subscription.GetString("ignore_terms"))
 		}
 	}
 	access.hosts, err = app.FindRecordsByFilter("hosts", "user = {:user}", "-last_import", 500, 0, dbx.Params{"user": userID})
@@ -114,6 +116,9 @@ func (s *Server) handleQueue(e *core.RequestEvent) error {
 	for _, record := range byID {
 		product := access.products[record.GetString("product")]
 		if product != nil && !baselineAllowsUpdate(access.baselines[record.GetString("product")], record.GetString("kind"), record.GetString("target_version"), product.GetString("ecosystem")) {
+			continue
+		}
+		if matchesIgnoreTerms(record.GetString("target_version"), record.GetString("title"), access.ignoreTerms[record.GetString("product")]) {
 			continue
 		}
 		state := stateByUpdate[record.Id]
