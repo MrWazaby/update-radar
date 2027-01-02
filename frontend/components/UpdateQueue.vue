@@ -18,12 +18,14 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 const updating = ref('')
+const bumping = ref('')
 const slideoverOpen = ref(false)
 const slideoverUpdate = ref<UpdateSummary | null>(null)
 const selected = ref<string[]>([])
 const bulkStatus = ref<UpdateStatus>('in_progress')
 const bulkNote = ref('')
 const bulkSaving = ref(false)
+const bulkBumpSaving = ref(false)
 
 const columns: TableColumn<UpdateSummary>[] = [
   { id: 'select', header: '' },
@@ -81,6 +83,51 @@ async function applyBulk() {
   }
 }
 
+function canBump(update: UpdateSummary) {
+  return update.kind === 'release' && !!update.target_version.trim()
+}
+
+async function bumpVersion(update: UpdateSummary) {
+  const target = update.target_version.trim()
+  if (!target || bumping.value) return
+  bumping.value = update.id
+  try {
+    await apiFetch(`/api/v1/products/${update.product.id}/bump`, {
+      method: 'POST',
+      body: { version: target }
+    })
+    toast.add({ title: `Bumped to ${target}`, description: `${update.product.name} marked as done; this and all older updates were resolved.`, color: 'success' })
+    emit('changed')
+  } catch (cause) {
+    toast.add({ title: 'Could not bump version', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
+  } finally {
+    bumping.value = ''
+  }
+}
+
+async function applyBulkBump() {
+  if (bulkBumpSaving.value || !selected.value.length) return
+  bulkBumpSaving.value = true
+  try {
+    const result = await apiFetch<{ updated: number; results: Array<{ status: string; message?: string }> }>('/api/v1/updates/bulk-bump', {
+      method: 'POST',
+      body: { update_ids: selected.value }
+    })
+    const failed = result.results.filter(item => item.status === 'error').length
+    toast.add({
+      title: failed ? 'Some products could not be bumped' : 'Versions bumped',
+      description: `${result.updated} product${result.updated === 1 ? '' : 's'} bumped; selected and older updates marked as done${failed ? `; ${failed} failed` : ''}.`,
+      color: failed ? 'warning' : 'success'
+    })
+    selected.value = []
+    emit('changed')
+  } catch (cause) {
+    toast.add({ title: 'Could not bump versions', description: cause instanceof ApiError ? cause.message : 'Try again.', color: 'error' })
+  } finally {
+    bulkBumpSaving.value = false
+  }
+}
+
 function openDetail(update: UpdateSummary) {
   slideoverUpdate.value = update
   slideoverOpen.value = true
@@ -134,7 +181,8 @@ function evidenceIDs(update: UpdateSummary) {
             <label for="bulk-note" class="sr-only">Bulk decision note</label>
             <input id="bulk-note" v-model="bulkNote" type="text" maxlength="2000" placeholder="Note (required for Won’t do)">
           </div>
-          <UButton type="button" :loading="bulkSaving" :disabled="bulkSaving" @click="applyBulk">{{ bulkSaving ? 'Applying…' : 'Apply to selected' }}</UButton>
+          <UButton type="button" :loading="bulkSaving" :disabled="bulkSaving || bulkBumpSaving" @click="applyBulk">{{ bulkSaving ? 'Applying…' : 'Apply to selected' }}</UButton>
+          <UButton type="button" color="primary" variant="soft" icon="i-heroicons-check" :loading="bulkBumpSaving" :disabled="bulkSaving || bulkBumpSaving" @click="applyBulkBump">{{ bulkBumpSaving ? 'Bumping…' : 'Done & bump selected' }}</UButton>
         </div>
       </div>
       <div class="panel desktop-table" style="padding: 0; overflow: hidden">
@@ -182,6 +230,7 @@ function evidenceIDs(update: UpdateSummary) {
             />
           </template>
           <template #actions-cell="{ row: { original: row } }">
+            <button v-if="canBump(row)" type="button" class="icon-button desktop-only" :disabled="bumping === row.id" :aria-label="`Mark ${row.product.name} done and bump to ${row.target_version}`" :title="`Done & bump to ${row.target_version}`" @click="bumpVersion(row)"><AppIcon name="check" :size="15" /></button>
             <NuxtLink :to="`/updates/${row.id}`" class="icon-button desktop-only" :aria-label="`Open ${row.product.name} details`"><AppIcon name="chevron" :size="15" /></NuxtLink>
             <button type="button" class="icon-button mobile-only" :aria-label="`Open ${row.product.name} details`" @click="openDetail(row)"><AppIcon name="chevron" :size="15" /></button>
           </template>
@@ -224,6 +273,7 @@ function evidenceIDs(update: UpdateSummary) {
               @update:model-value="value => changeStatus(update, value as UpdateStatus)"
             />
           </div>
+          <button v-if="canBump(update)" type="button" class="button button-primary button-full" :disabled="bumping === update.id" @click="bumpVersion(update)">{{ bumping === update.id ? 'Bumping…' : `Done & bump to ${update.target_version}` }}</button>
           <button type="button" class="button button-secondary button-full" @click="openDetail(update)">Open evidence and decision</button>
         </article>
       </div>
