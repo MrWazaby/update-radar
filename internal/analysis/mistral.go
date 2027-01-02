@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -134,18 +135,10 @@ func (c *MistralClient) attemptAsk(ctx context.Context, client *http.Client, bas
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		return "", parseRetryAfter(response.Header.Get("Retry-After")), &responseStatusError{status: response.StatusCode}
 	}
-	var envelope struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
+	answer, err := parseChatEnvelope(response.Body)
+	if err != nil {
+		return "", 0, err
 	}
-	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
-	if err := decoder.Decode(&envelope); err != nil || len(envelope.Choices) == 0 {
-		return "", 0, errors.New("invalid Mistral response envelope")
-	}
-	answer := strings.TrimSpace(envelope.Choices[0].Message.Content)
 	if answer == "" {
 		return "", 0, errors.New("empty Mistral response")
 	}
@@ -463,19 +456,43 @@ func (c *MistralClient) attempt(ctx context.Context, client *http.Client, baseUR
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 		return nil, parseRetryAfter(response.Header.Get("Retry-After")), &responseStatusError{status: response.StatusCode}
 	}
+	content, err := parseChatEnvelope(response.Body)
+	if err != nil {
+		return nil, 0, err
+	}
+	assessment, err := ParseAssessment(strings.NewReader(content))
+	return assessment, 0, err
+}
+
+func parseChatEnvelope(body io.Reader) (string, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return "", fmt.Errorf("invalid Mistral response envelope: %v", err)
+	}
+	keys := make([]string, 0, len(top))
+	for key := range top {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	var envelope struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
-	if err := decoder.Decode(&envelope); err != nil || len(envelope.Choices) == 0 {
-		return nil, 0, errors.New("invalid Mistral response envelope")
+	if err := json.Unmarshal(raw, &envelope); err != nil || len(envelope.Choices) == 0 {
+		return "", fmt.Errorf("invalid Mistral response envelope: no choices (response keys: %s)", strings.Join(keys, ", "))
 	}
-	assessment, err := ParseAssessment(strings.NewReader(envelope.Choices[0].Message.Content))
-	return assessment, 0, err
+	content, _, err := parseConversationContent(envelope.Choices[0].Message.Content)
+	if err != nil {
+		return "", fmt.Errorf("invalid Mistral response envelope: unreadable content (response keys: %s)", strings.Join(keys, ", "))
+	}
+	return strings.TrimSpace(content), nil
 }
 
 func (c *MistralClient) sleep(ctx context.Context, delay time.Duration) error {
