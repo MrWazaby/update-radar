@@ -138,6 +138,57 @@ func TestMistralAssessErrorKeepsRootCause(t *testing.T) {
 	}
 }
 
+func TestMistralAssessAcceptsChunkedContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"choices":[{"message":{"content":[{"type":"text","text":"{\"urgency\":\"medium\",\"confidence\":\"high\",\"rationale\":\"The release contains a security fix.\",\"recommended_action\":\"Review the advisory before maintenance.\",\"evidence_refs\":[\"CVE-2026-0001\"]}"}]}}]}`)
+	}))
+	defer server.Close()
+	client := MistralClient{APIKey: "test-key", Model: "mistral-large-latest", BaseURL: server.URL, HTTPClient: server.Client(), MaxAttempts: 1}
+	assessment, err := client.Assess(context.Background(), Input{Product: "OpenSSL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if assessment.Urgency != "medium" || assessment.Confidence != "high" {
+		t.Fatalf("unexpected assessment: %#v", assessment)
+	}
+}
+
+func TestMistralAskAcceptsChunkedContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"choices":[{"message":{"content":[{"type":"text","text":"Current"},{"type":"text","text":" answer."}]}}]}`)
+	}))
+	defer server.Close()
+	client := MistralClient{APIKey: "test-key", Model: "mistral-large-latest", BaseURL: server.URL, HTTPClient: server.Client(), MaxAttempts: 1}
+	answer, err := client.Ask(context.Background(), QuestionInput{Question: "Current?", Product: "OpenSSL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer != "Current answer." {
+		t.Fatalf("unexpected answer: %q", answer)
+	}
+}
+
+func TestMistralEnvelopeErrorDescribesResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(writer, `{"object":"error","message":"unexpected upstream shape"}`)
+	}))
+	defer server.Close()
+	client := MistralClient{APIKey: "test-key", Model: "test-model", BaseURL: server.URL, HTTPClient: server.Client(), MaxAttempts: 1}
+	_, err := client.Assess(context.Background(), Input{Product: "OpenSSL"})
+	if err == nil {
+		t.Fatal("expected unavailable state")
+	}
+	if !strings.Contains(err.Error(), "no choices") || !strings.Contains(err.Error(), "response keys: message, object") {
+		t.Fatalf("expected the response shape in the error, got %q", err.Error())
+	}
+	if strings.Contains(err.Error(), "test-key") || strings.Contains(err.Error(), "unexpected upstream shape") {
+		t.Fatalf("sensitive payload leaked into the error: %q", err.Error())
+	}
+}
+
 func contains(value, substring string) bool {
 	return len(substring) > 0 && len(value) >= len(substring) && stringIndex(value, substring) >= 0
 }
