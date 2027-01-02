@@ -351,7 +351,7 @@ func (s *Server) notifyPending(ids []string) {
 		}
 		unique[id] = true
 		if err := s.notifyUpdate(id); err != nil {
-			s.App.Logger().Error("notification failed", "update", id, "error", notify.SafeError(err.Error()))
+			s.logError("notification failed", "update", id, "error", notify.SafeError(err.Error()))
 		}
 	}
 }

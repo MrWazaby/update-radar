@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -275,12 +276,22 @@ func (s *Server) recordSchedulerResult(source string, runErr error) {
 		message = notify.SafeError(runErr.Error())
 	}
 	if err := s.saveSourceState(s.App, source, "", state, message, nil); err != nil {
-		s.App.Logger().Error("source state save failed", "source", source, "error", notify.SafeError(err.Error()))
+		s.logError("source state save failed", "source", source, "error", notify.SafeError(err.Error()))
 	}
 }
 
+func (s *Server) logError(message string, keysAndValues ...any) {
+	s.App.Logger().Error(message, keysAndValues...)
+	var line strings.Builder
+	line.WriteString(message)
+	for index := 0; index+1 < len(keysAndValues); index += 2 {
+		fmt.Fprintf(&line, " %v=%v", keysAndValues[index], keysAndValues[index+1])
+	}
+	log.Print(line.String())
+}
+
 func (s *Server) internalError(e *core.RequestEvent, err error) error {
-	s.App.Logger().Error("request failed", "path", e.Request.URL.Path, "error", notify.SafeError(err.Error()))
+	s.logError("request failed", "path", e.Request.URL.Path, "error", notify.SafeError(err.Error()))
 	return e.InternalServerError("The request could not be completed. No changes were applied.", nil)
 }
 
