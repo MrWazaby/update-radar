@@ -230,8 +230,10 @@ function evidenceIDs(update: UpdateSummary) {
             />
           </template>
           <template #actions-cell="{ row: { original: row } }">
-            <button v-if="canBump(row)" type="button" class="icon-button desktop-only" :disabled="bumping === row.id" :aria-label="`Mark ${row.product.name} done and bump to ${row.target_version}`" :title="`Done & bump to ${row.target_version}`" @click="bumpVersion(row)"><AppIcon name="check" :size="15" /></button>
-            <NuxtLink :to="`/updates/${row.id}`" class="icon-button desktop-only" :aria-label="`Open ${row.product.name} details`"><AppIcon name="chevron" :size="15" /></NuxtLink>
+            <div class="inline" style="flex-wrap: nowrap">
+              <button v-if="canBump(row)" type="button" class="icon-button desktop-only" :disabled="bumping === row.id" :aria-label="`Mark ${row.product.name} done and bump to ${row.target_version}`" :title="`Done & bump to ${row.target_version}`" @click="bumpVersion(row)"><AppIcon name="check" :size="15" /></button>
+              <NuxtLink :to="`/updates/${row.id}`" class="icon-button desktop-only" :aria-label="`Open ${row.product.name} details`"><AppIcon name="chevron" :size="15" /></NuxtLink>
+            </div>
             <button type="button" class="icon-button mobile-only" :aria-label="`Open ${row.product.name} details`" @click="openDetail(row)"><AppIcon name="chevron" :size="15" /></button>
           </template>
         </UTable>

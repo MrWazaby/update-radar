@@ -371,7 +371,7 @@ func (c *MistralClient) Assess(ctx context.Context, input Input) (*Assessment, e
 		}
 	}
 	if err != nil {
-		return nil, &UnavailableError{Message: "Mistral analysis is unavailable; deterministic evidence remains available"}
+		return nil, &UnavailableError{Message: fmt.Sprintf("Mistral analysis is unavailable: %v", err)}
 	}
 	return assessment, nil
 }

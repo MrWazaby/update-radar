@@ -120,6 +120,24 @@ func TestMistralUnavailable(t *testing.T) {
 	}
 }
 
+func TestMistralAssessErrorKeepsRootCause(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	client := MistralClient{APIKey: "test-key", Model: "test-model", BaseURL: server.URL, HTTPClient: server.Client(), MaxAttempts: 1}
+	_, err := client.Assess(context.Background(), Input{Product: "OpenSSL"})
+	if err == nil {
+		t.Fatal("expected unavailable state")
+	}
+	if !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected the root cause in the logged error, got %q", err.Error())
+	}
+	if strings.Contains(err.Error(), "test-key") {
+		t.Fatalf("credential leaked into the error: %q", err.Error())
+	}
+}
+
 func contains(value, substring string) bool {
 	return len(substring) > 0 && len(value) >= len(substring) && stringIndex(value, substring) >= 0
 }
