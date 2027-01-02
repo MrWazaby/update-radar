@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/MrWazaby/update-radar/internal/analysis"
+	"github.com/MrWazaby/update-radar/internal/notify"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -31,6 +32,7 @@ func (s *Server) handleAnalyze(e *core.RequestEvent) error {
 	provider, model, baseURL := s.getUserAIConfig(e.Auth.Id)
 	client, err := s.aiClientFor(e.Auth.Id, provider, model, baseURL)
 	if err != nil {
+		s.App.Logger().Error("ai analysis client unavailable", "update", update.Id, "provider", provider, "model", model, "error", notify.SafeError(err.Error()))
 		return e.JSON(http.StatusServiceUnavailable, map[string]any{
 			"message": "AI analysis is unavailable. Deterministic evidence is still available.",
 			"data":    map[string]any{"code": "analysis_unavailable"},
@@ -48,6 +50,7 @@ func (s *Server) handleAnalyze(e *core.RequestEvent) error {
 	}
 	assessment, err := client.Assess(e.Request.Context(), input)
 	if err != nil {
+		s.App.Logger().Error("ai analysis failed", "update", update.Id, "provider", provider, "model", model, "error", notify.SafeError(err.Error()))
 		return e.JSON(http.StatusServiceUnavailable, map[string]any{
 			"message": "AI analysis is unavailable. Deterministic evidence is still available.",
 			"data":    map[string]any{"code": "analysis_unavailable"},
@@ -176,6 +179,7 @@ func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
 	}
 	client, err := s.aiClientFor(e.Auth.Id, provider, model, baseURL)
 	if err != nil {
+		s.App.Logger().Error("ai assistant client unavailable", "update", update.Id, "provider", provider, "model", model, "error", notify.SafeError(err.Error()))
 		return e.JSON(http.StatusServiceUnavailable, map[string]any{
 			"message": "AI assistant is unavailable. Deterministic evidence is still available.",
 			"data":    map[string]any{"code": "analysis_unavailable"},
@@ -197,6 +201,7 @@ func (s *Server) handleAskQuestion(e *core.RequestEvent) error {
 		answer = &analysis.QuestionAnswer{Text: text, References: []analysis.QuestionReference{}}
 	}
 	if err != nil {
+		s.App.Logger().Error("ai assistant question failed", "update", update.Id, "provider", provider, "model", model, "internet_search", body.SearchInternet, "error", notify.SafeError(err.Error()))
 		return e.JSON(http.StatusServiceUnavailable, map[string]any{
 			"message": "AI assistant is unavailable. Deterministic evidence is still available.",
 			"data":    map[string]any{"code": "analysis_unavailable"},
