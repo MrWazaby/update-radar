@@ -841,6 +841,166 @@ func TestBumpVersionResolvesInferiorUpdates(t *testing.T) {
 	}
 }
 
+func TestBulkBump(t *testing.T) {
+	environment := newTestEnvironment(t, nil)
+	owner := environment.registerAndLogin(t, "bulkbump@example.com")
+
+	createProduct := func(name string) string {
+		t.Helper()
+		response := environment.jsonRequest(t, http.MethodPost, "/api/v1/products", owner.Token, map[string]any{
+			"name": name, "ecosystem": "semver", "current_version": "1.0.0",
+		})
+		if response.Status != http.StatusCreated {
+			t.Fatalf("create product status %d: %s", response.Status, response.Body)
+		}
+		var created struct {
+			ID string `json:"id"`
+		}
+		decodeResponse(t, response, &created)
+		return created.ID
+	}
+	firstProduct := createProduct("Bulk Bump Alpha")
+	secondProduct := createProduct("Bulk Bump Beta")
+
+	createUpdate := func(productID, dedupe, target string) string {
+		t.Helper()
+		update := core.NewRecord(mustCollection(environment.server.App, "updates"))
+		update.Set("product", productID)
+		update.Set("title", "Release "+target)
+		update.Set("kind", "release")
+		update.Set("severity", "unknown")
+		update.Set("dedupe_key", dedupe)
+		update.Set("target_version", target)
+		update.Set("first_seen", mustDateTime(time.Now().UTC()))
+		update.Set("last_seen", mustDateTime(time.Now().UTC()))
+		update.Set("evidence", []any{})
+		if err := environment.server.App.Save(update); err != nil {
+			t.Fatal(err)
+		}
+		return update.Id
+	}
+	alphaV1 := createUpdate(firstProduct, "bb-alpha-1", "1.1.0")
+	alphaV2 := createUpdate(firstProduct, "bb-alpha-2", "2.0.0")
+	alphaV3 := createUpdate(firstProduct, "bb-alpha-3", "3.0.0")
+	betaV1 := createUpdate(secondProduct, "bb-beta-1", "1.5.0")
+
+	// Selecting two updates of the same product bumps to the highest selected
+	// target version; selecting an update of another product bumps it too.
+	response := environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-bump", owner.Token, map[string]any{
+		"update_ids": []string{alphaV1, alphaV2, alphaV1, betaV1},
+	})
+	if response.Status != http.StatusOK {
+		t.Fatalf("bulk bump status %d: %s", response.Status, response.Body)
+	}
+	var bulk struct {
+		Updated int `json:"updated"`
+		Results []struct {
+			ID          string `json:"id"`
+			ProductID   string `json:"product_id"`
+			ProductName string `json:"product_name"`
+			Version     string `json:"version"`
+			Status      string `json:"status"`
+			Resolved    int    `json:"resolved"`
+			Message     string `json:"message"`
+		} `json:"results"`
+	}
+	decodeResponse(t, response, &bulk)
+	if bulk.Updated != 2 || len(bulk.Results) != 2 {
+		t.Fatalf("expected 2 bumped products, got %s", response.Body)
+	}
+	if bulk.Results[0].ProductID != firstProduct || bulk.Results[0].Version != "2.0.0" || bulk.Results[0].Status != "ok" || bulk.Results[0].Resolved != 2 {
+		t.Fatalf("unexpected alpha result: %s", response.Body)
+	}
+	if bulk.Results[1].ProductID != secondProduct || bulk.Results[1].Version != "1.5.0" || bulk.Results[1].Status != "ok" || bulk.Results[1].Resolved != 1 {
+		t.Fatalf("unexpected beta result: %s", response.Body)
+	}
+
+	for _, tc := range []struct {
+		id       string
+		expected string
+	}{{alphaV1, "done"}, {alphaV2, "done"}, {alphaV3, "to_check"}, {betaV1, "done"}} {
+		state, err := environment.server.App.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": owner.UserID, "update": tc.id})
+		if tc.expected == "to_check" {
+			if err == nil && state.GetString("status") == "done" {
+				t.Fatalf("update %s should not be done", tc.id)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("state for %s: %v", tc.id, err)
+		}
+		if state.GetString("status") != tc.expected {
+			t.Fatalf("update %s status = %q, want %q", tc.id, state.GetString("status"), tc.expected)
+		}
+	}
+
+	for productID, expected := range map[string]string{firstProduct: "2.0.0", secondProduct: "1.5.0"} {
+		subscription, err := subscriptionFor(environment.server.App, owner.UserID, productID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if subscription.GetString("current_version") != expected {
+			t.Fatalf("product %s current_version = %q, want %q", productID, subscription.GetString("current_version"), expected)
+		}
+	}
+
+	// Unknown IDs are reported per item without failing the whole request.
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-bump", owner.Token, map[string]any{"update_ids": []string{"missing"}})
+	if response.Status != http.StatusOK {
+		t.Fatalf("unknown id status %d: %s", response.Status, response.Body)
+	}
+	bulk.Updated = 0
+	bulk.Results = nil
+	decodeResponse(t, response, &bulk)
+	if bulk.Updated != 0 || len(bulk.Results) != 1 || bulk.Results[0].Status != "error" {
+		t.Fatalf("expected a per-item error for an unknown id, got %s", response.Body)
+	}
+
+	// Empty and oversized selections are rejected.
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-bump", owner.Token, map[string]any{"update_ids": []string{}})
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("empty selection status %d, want 400: %s", response.Status, response.Body)
+	}
+	oversized := make([]string, 101)
+	for index := range oversized {
+		oversized[index] = fmt.Sprintf("update-%d", index)
+	}
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-bump", owner.Token, map[string]any{"update_ids": oversized})
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("oversized selection status %d, want 400: %s", response.Status, response.Body)
+	}
+
+	// Updates without a target version cannot be bumped.
+	noTarget := createUpdate(firstProduct, "bb-alpha-notarget", "")
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-bump", owner.Token, map[string]any{"update_ids": []string{noTarget}})
+	if response.Status != http.StatusOK {
+		t.Fatalf("no target status %d: %s", response.Status, response.Body)
+	}
+	bulk.Updated = 0
+	bulk.Results = nil
+	decodeResponse(t, response, &bulk)
+	if bulk.Updated != 0 || len(bulk.Results) != 1 || bulk.Results[0].Status != "error" || bulk.Results[0].Message != "No target version to bump to." {
+		t.Fatalf("expected a no-target-version error, got %s", response.Body)
+	}
+
+	// Won't do decisions survive a bump.
+	response = environment.jsonRequest(t, http.MethodPatch, "/api/v1/updates/"+alphaV3+"/state", owner.Token, map[string]any{"status": "wont_do", "note": "Accepted risk"})
+	if response.Status != http.StatusOK {
+		t.Fatalf("wont_do status %d: %s", response.Status, response.Body)
+	}
+	response = environment.jsonRequest(t, http.MethodPost, "/api/v1/updates/bulk-bump", owner.Token, map[string]any{"update_ids": []string{alphaV3}})
+	if response.Status != http.StatusOK {
+		t.Fatalf("bump over wont_do status %d: %s", response.Status, response.Body)
+	}
+	state, err := environment.server.App.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": owner.UserID, "update": alphaV3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.GetString("status") != "wont_do" {
+		t.Fatalf("expected wont_do to survive bump, got %q", state.GetString("status"))
+	}
+}
+
 func TestIgnoreTermsFiltersAndCleansFeed(t *testing.T) {
 	environment := newTestEnvironment(t, nil)
 	owner := environment.registerAndLogin(t, "ignore@example.com")

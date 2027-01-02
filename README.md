@@ -158,6 +158,7 @@ All custom routes except registration and login require authentication. Standard
 | `GET /api/v1/updates/{id}` | Release, CVE, Debian, inventory, assessment, and history evidence |
 | `PATCH /api/v1/updates/{id}/state` | Reversible manual decision; Won’t do requires a note |
 | `POST /api/v1/updates/bulk-state` | Apply one decision to up to 100 selected updates; per-item errors are reported |
+| `POST /api/v1/updates/bulk-bump` | Bump each selected update's product to its highest selected target version, resolving older updates; per-product errors are reported |
 | `POST /api/v1/updates/{id}/analysis` | Opt-in AI assessment or unavailable state |
 | `POST /api/v1/updates/{id}/questions` | Ask from stored evidence or opt in to Mistral web search with citations |
 | `GET /api/v1/updates/{id}/questions` | List the current user's follow-up questions and answers |

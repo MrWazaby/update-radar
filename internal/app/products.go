@@ -359,6 +359,44 @@ func setBoolIfProvided(record *core.Record, field string, value *bool) {
 	}
 }
 
+func bumpProductVersion(txApp core.App, userID string, product *core.Record, subscription *core.Record, newVersion string) (int, error) {
+	ecosystem := version.Ecosystem(product.GetString("ecosystem"))
+	if _, err := version.Compare(newVersion, newVersion, ecosystem); err != nil {
+		return 0, &decisionError{message: "Invalid version format for this product's ecosystem."}
+	}
+	subscription.Set("current_version", newVersion)
+	if err := txApp.Save(subscription); err != nil {
+		return 0, err
+	}
+	resolved := 0
+	updateRecords, err := txApp.FindRecordsByFilter("updates", "product = {:product} && target_version != ''", "", 0, 0, dbx.Params{"product": product.Id})
+	if err != nil {
+		return 0, err
+	}
+	for _, update := range updateRecords {
+		target := strings.TrimSpace(update.GetString("target_version"))
+		if target == "" {
+			continue
+		}
+		comparison, err := version.Compare(target, newVersion, ecosystem)
+		if err != nil || comparison > 0 {
+			continue
+		}
+		state, err := txApp.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": userID, "update": update.Id})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		if err == nil && state.GetString("status") == string(updates.WontDo) {
+			continue
+		}
+		if _, err := applyUpdateState(txApp, userID, update, string(updates.Done), "Resolved by version bump to "+newVersion); err != nil {
+			return 0, err
+		}
+		resolved++
+	}
+	return resolved, nil
+}
+
 func (s *Server) handleBumpVersion(e *core.RequestEvent) error {
 	product, err := accessibleProduct(s.App, e.Request.PathValue("id"), e.Auth.Id)
 	if err != nil {
@@ -378,41 +416,14 @@ func (s *Server) handleBumpVersion(e *core.RequestEvent) error {
 	if err != nil {
 		return e.NotFoundError("Subscription not found.", nil)
 	}
-	ecosystem := product.GetString("ecosystem")
-	if _, err := version.Compare(newVersion, newVersion, version.Ecosystem(ecosystem)); err != nil {
-		return e.BadRequestError("Invalid version format for this product's ecosystem.", nil)
-	}
 	err = s.App.RunInTransaction(func(txApp core.App) error {
-		subscription.Set("current_version", newVersion)
-		if err := txApp.Save(subscription); err != nil {
-			return err
-		}
-		updateRecords, err := txApp.FindRecordsByFilter("updates", "product = {:product} && target_version != ''", "", 0, 0, dbx.Params{"product": product.Id})
-		if err != nil {
-			return err
-		}
-		for _, update := range updateRecords {
-			target := strings.TrimSpace(update.GetString("target_version"))
-			if target == "" {
-				continue
-			}
-			comparison, err := version.Compare(target, newVersion, version.Ecosystem(ecosystem))
-			if err != nil || comparison > 0 {
-				continue
-			}
-			state, err := txApp.FindFirstRecordByFilter("update_states", "user = {:user} && update = {:update}", dbx.Params{"user": e.Auth.Id, "update": update.Id})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if err == nil && state.GetString("status") == string(updates.WontDo) {
-				continue
-			}
-			if _, err := applyUpdateState(txApp, e.Auth.Id, update, string(updates.Done), "Resolved by version bump to "+newVersion); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err := bumpProductVersion(txApp, e.Auth.Id, product, subscription, newVersion)
+		return err
 	})
+	var decision *decisionError
+	if errors.As(err, &decision) {
+		return e.BadRequestError(decision.message, nil)
+	}
 	if err != nil {
 		return s.internalError(e, err)
 	}

@@ -232,6 +232,7 @@ func (s *Server) registerRoutes(r *router.Router[*core.RequestEvent]) {
 	r.GET("/api/v1/updates/{id}", s.requireUser(s.handleUpdateDetail))
 	r.PATCH("/api/v1/updates/{id}/state", s.requireUser(s.handleUpdateState))
 	r.POST("/api/v1/updates/bulk-state", s.requireUser(s.handleBulkUpdateState))
+	r.POST("/api/v1/updates/bulk-bump", s.requireUser(s.handleBulkBump))
 	r.POST("/api/v1/updates/{id}/analysis", s.requireUser(s.handleAnalyze))
 	r.POST("/api/v1/updates/{id}/questions", s.requireUser(s.handleAskQuestion))
 	r.GET("/api/v1/updates/{id}/questions", s.requireUser(s.handleListQuestions))
